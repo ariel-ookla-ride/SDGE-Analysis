@@ -747,9 +747,15 @@ def case_committed_sizing_curve_artifact_27kwh_point_matches_the_expansion_rate_
     BOTH PINS AND THE SENTINEL MOVE WITH THE PUBLISHED DISPATCH (issue #240):
     they are this household's figures under battery_dispatch_policies.
     PUBLISHED_POLICY, re-derived when that policy changed, not constants with
-    a life of their own. The two rates separate the 27 kWh point by only
-    $0.16 in this heuristic dispatch run, so the margin below is deliberately
-    tight. This is a model regression, not a hardware performance guarantee."""
+    a life of their own. They also move with the MODEL YEAR: the three typed
+    figures are REGRESSION PINS for the current model window, and where the
+    private archive is staged this case recomputes all three from the frame
+    (the steady-state run at 27 kWh under each charge rate, and at 13.5 kWh)
+    and requires the pins, the recomputation and the artifact to agree, so a
+    pin cannot be a pasted artifact value. The two rates separate the 27 kWh
+    point by only $0.17 in this heuristic dispatch run, so the margin below is
+    deliberately tight. This is a model regression, not a hardware performance
+    guarantee."""
     if not ARTIFACT.is_file():
         raise SkipCase(f"{ARTIFACT} not present")
     data = json.loads(ARTIFACT.read_text())
@@ -758,21 +764,46 @@ def case_committed_sizing_curve_artifact_27kwh_point_matches_the_expansion_rate_
     bare_row = next((r for r in ship if abs(r["kwh"] - 13.5) < EPS), None)
     assert exp_row is not None and bare_row is not None, \
         "committed artifact must list both shipping products"
-    WRONG_UNIFORM_5KW_SAVE = 2931.25   # the same sweep with CHARGE_KW everywhere
+    WRONG_UNIFORM_5KW_SAVE = 2772.82   # the same sweep with CHARGE_KW everywhere
+    EXPANSION_RATE_SAVE = 2772.65      # the 27 kWh point at CHARGE_KW_WITH_EXPANSION
+    BARE_UNIT_SAVE = 2405.09           # the 13.5 kWh point at CHARGE_KW
     assert abs(exp_row["save_usd"] - WRONG_UNIFORM_5KW_SAVE) > 0.10, (
         f"27 kWh shipping product's save_usd ({exp_row['save_usd']}) matches the "
         f"OLD uniform-bare-unit-charge-rate figure ({WRONG_UNIFORM_5KW_SAVE}) -- "
         "this is the exact signature of Finding 1 (CHARGE_KW applied above the "
         "bare-unit reference instead of CHARGE_KW_WITH_EXPANSION) recurring")
-    assert exp_row["save_usd"] == 2931.09, \
+    assert exp_row["save_usd"] == EXPANSION_RATE_SAVE, \
         f"27 kWh shipping product's save_usd drifted from the known-correct " \
-        f"value (2931.09): {exp_row['save_usd']}"
-    assert bare_row["save_usd"] == 2463.36, \
+        f"value ({EXPANSION_RATE_SAVE}): {exp_row['save_usd']}"
+    assert bare_row["save_usd"] == BARE_UNIT_SAVE, \
         "13.5 kWh (bare-unit) shipping product's save_usd should be unaffected " \
         f"by the expansion-rate fix: {bare_row['save_usd']}"
-    return ("committed sizing-curve artifact's 27 kWh point (save_usd=2931.09) "
+    recomputed = "pins not recomputed here (no private archive)"
+    try:
+        _require_archive()
+    except SkipCase:
+        pass
+    else:
+        from battery_dispatch_policies import CHARGE_KW, CHARGE_KW_WITH_EXPANSION
+        d = br.load()
+        imp0 = d.Consumption.values.astype(float)
+        gen0 = d.Generation.values.astype(float)
+        base = billed(d, imp0, gen0)
+
+        def save_at(cap, charge_kw):
+            run = bsc._steady_state_run(d, imp0, gen0, cap, bsc.REF_POWER_KW,
+                                        charge_kw=charge_kw)
+            return round(base - billed(d, run[0], run[1]), 2)
+        got = (save_at(27.0, CHARGE_KW_WITH_EXPANSION), save_at(27.0, CHARGE_KW),
+               save_at(13.5, CHARGE_KW))
+        assert got == (EXPANSION_RATE_SAVE, WRONG_UNIFORM_5KW_SAVE, BARE_UNIT_SAVE), (
+            "the regression pins are not what the model year's frame gives under "
+            "(expansion rate at 27 kWh, bare rate at 27 kWh, bare rate at 13.5 kWh)",
+            got)
+        recomputed = "all three pins recomputed from the model-year frame"
+    return (f"committed sizing-curve artifact's 27 kWh point (save_usd={EXPANSION_RATE_SAVE}) "
             "reflects CHARGE_KW_WITH_EXPANSION, not the uniform bare-unit "
-            "figure (2931.25)")
+            f"figure ({WRONG_UNIFORM_5KW_SAVE}); {recomputed}")
 
 
 @case

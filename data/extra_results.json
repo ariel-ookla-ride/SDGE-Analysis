@@ -241,6 +241,11 @@
     "recorded_against_detector": {
      "sessions": 560,
      "wall_kwh": 13723.0
+    },
+    "own_period": {
+     "stated_in": "ev_fleet.tesla_app_stats_12mo.source",
+     "statement": "Tesla app Charge Stats, trailing 12 months (Aug 2025 - Jul 2026), captured 2026-07-24; battery-side kWh",
+     "captured": "2026-07-24"
     }
    },
    "escalation": {
@@ -274,31 +279,36 @@
   },
   "ev_fleet_detector_comparison": {
    "kind": "calculated",
-   "status": "available",
+   "status": "different_periods",
+   "reason": "the current detector's model year ends 2026-11-25, after the archived fleet record was captured (2026-07-24), so it holds days that record cannot hold. The two are two periods: each count is stated for its own period, and no difference, match or current-detector ratio is computed between them",
+   "period_rule": "the archived fleet record and the current detector are compared only when both state a period and the detector's model year ends on or before the day the record was captured. A model year that ends later holds days the record cannot hold: the two are then two periods, stated separately, and no difference, match or current-detector ratio is computed.",
    "stored": {
     "sessions": 560,
     "wall_kwh": 13723.0
    },
    "stored_source": "data/extra_results.json ev_fleet.crosscheck.sessions_app_vs_detector[1] and detector_wall_kwh",
+   "stored_period": {
+    "stated_in": "ev_fleet.tesla_app_stats_12mo.source",
+    "statement": "Tesla app Charge Stats, trailing 12 months (Aug 2025 - Jul 2026), captured 2026-07-24; battery-side kWh",
+    "captured": "2026-07-24"
+   },
    "current": {
     "sessions": 561,
     "wall_kwh": 13705.7
    },
    "current_source": "behavior_rebuild.json detection.sessions and detection.ev_kwh_total; the copy read is recorded in provenance.upstream_artifacts",
-   "difference_current_minus_stored": {
-    "sessions": 1,
-    "wall_kwh": -17.3
+   "current_period": {
+    "start": "2025-11-26",
+    "end": "2026-11-25"
    },
-   "archived_record_matches_current_detector": false,
    "wall_to_battery_gap": {
     "status": "available",
     "formula": "(detector wall kWh - tesla_home_battery_kwh) / detector wall kWh",
     "archived_implied_charging_loss": 0.065,
     "from_stored_detector": 0.065,
-    "from_current_detector": 0.064,
     "formula_reproduces_archived_value": true
    },
-   "note": "every ratio in ev_fleet.crosscheck (the charging loss, the peak shares, the verdict) was derived from the stored figures and stays as archived; wall_to_battery_gap restates one of them, the charging loss, against the current figures"
+   "note": "every ratio in ev_fleet.crosscheck (the charging loss, the peak shares, the session counts set against the app, the verdict) was derived from the stored figures for the archived record's own period and stays as archived; it is not a statement about the current model year. wall_to_battery_gap restates the charging loss from the stored figures only"
   },
   "trueup_arithmetic_check": {
    "kind": "calculated",

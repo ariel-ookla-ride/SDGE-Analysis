@@ -567,7 +567,10 @@ def main():
     if RESULTS_JSON.exists():
         prev = json.load(open(RESULTS_JSON)).get("coverage", {})
         prev_cov = prev.get("days_covered", 0)
-        same_year = prev.get("analysis_year") == MW.SPAN_WITH_DAYS
+        # An artifact that does not state its year cannot be shown to be
+        # another year's, so it is compared: only a STATED other year lifts
+        # the comparison.
+        same_year = prev.get("analysis_year") in (None, MW.SPAN_WITH_DAYS)
         if not same_year:
             print(f"NOTICE: the committed {RESULTS_JSON.name} covers analysis year "
                   f"{prev.get('analysis_year')!r}, not {MW.SPAN_WITH_DAYS!r}; its "

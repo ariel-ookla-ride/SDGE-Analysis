@@ -134,6 +134,9 @@ MANIFEST = {
     # The model window as data (issue #325): imported by every generator that
     # slices, prints or counts the window. No project imports, no file reads.
     "model_window.py": "library",
+    # the one rule for a Green Button export's placeholder final day, shared
+    # by tou_audit.py, nbc_bill_reconciliation.py and service_headroom.py
+    "interval_export.py": "library",
     "privacy_tiers.py": "library",
     "private_egress.py": "library",
     # Imported by every hand-rolled test runner in analysis/ (issue #209),
@@ -285,6 +288,19 @@ OWNS = {
 # generate_report.py's chart-data filler only ASSERTS that report_data.json's
 # own already-computed periods_chart.order equals ["sop","off","on"] before
 # trusting its positional indexing -- reading, not assigning, a label.
+# DEDICATED INPUTS (issue #325). A generator that is a record of ITS OWN period
+# does not read the model-year export (usage.csv): it reads its own, separately
+# named meter export, staged beside it, and types its own study window. Each
+# entry: generator -> (the staged file name, the two constants in the
+# generator's source that hold the study's first and last day). Both census
+# tiers stage the file: the synthetic tier builds one over the study's own
+# dates, the real tier copies private/verify/<file>. A listed generator that
+# still reads usage.csv, or an unlisted one that types a study window, fails
+# case_dedicated_inputs_are_declared_and_read.
+DEDICATED_INPUTS = {
+    "dsgs_vpp_backtest.py": ("usage.dsgs-study.csv", "STUDY_START", "STUDY_END"),
+}
+
 TOU_EXEMPT = {"rates.py", "analyze.py", "analyze_norelief.py", "tou_audit.py",
               "report_tokens.py", "report_blocks.py", "generate_report.py"}
 
@@ -303,6 +319,45 @@ class SkipCase(Exception):
 
 def _scripts():
     return sorted(f for f in ANALYSIS.glob("*.py") if not f.name.startswith("test_"))
+
+
+def case_dedicated_inputs_are_declared_and_read():
+    """Issue #325: a study that is a record of its own period reads its own
+    named export and types its own window; nothing else does. Checked on the
+    source text, so it holds in CI as well."""
+    for name, (fname, first, last) in sorted(DEDICATED_INPUTS.items()):
+        assert MANIFEST.get(name) == "generator", (
+            f"{name} is listed in DEDICATED_INPUTS but is not a generator in MANIFEST")
+        src = (ANALYSIS / name).read_text()
+        assert f'"{fname}"' in src, f"{name} does not name its dedicated input {fname}"
+        start, end = _study_window(name)
+        tree = ast.parse(src)
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute) and n.func.attr == "load"
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "br"]
+        assert calls, f"{name}: no behavior_rebuild.load call found"
+        for call in calls:
+            kw = {k.arg for k in call.keywords}
+            assert {"csv", "start", "end"} <= kw, (
+                f"{name} line {call.lineno}: br.load() without csv/start/end reads "
+                "the MODEL-year export; a study with a dedicated input must pass "
+                "its own file and its own window")
+        imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import)
+                    for a in n.names} | {n.module for n in ast.walk(tree)
+                                         if isinstance(n, ast.ImportFrom)}
+        assert "model_window" not in imported, (
+            f"{name} imports model_window; its window is its own ({start}..{end})")
+    # the reverse: a generator that types STUDY_START must be listed
+    for name, kind in sorted(MANIFEST.items()):
+        if kind != "generator" or name in DEDICATED_INPUTS:
+            continue
+        src = (ANALYSIS / name).read_text()
+        assert not re.search(r"^STUDY_START\s*=", src, re.M), (
+            f"{name} types a study window but is not listed in DEDICATED_INPUTS, "
+            "so neither census tier stages an input for it")
+    return (f"{len(DEDICATED_INPUTS)} generator(s) with a dedicated input read it "
+            "with their own typed window and never the model-year export: "
+            + ", ".join(f"{n} <- {v[0]}" for n, v in sorted(DEDICATED_INPUTS.items())))
 
 
 def case_no_two_generators_own_the_same_artifact():
@@ -455,7 +510,8 @@ CI_RUNNABLE = {
     # reconciliation reference) -- no raw MIDAS archive needed for the normal
     # run (only --build-rates needs that, and CI never passes that flag)
     "nem3_grandfathering.py",
-    # needs only usage.csv (via behavior_rebuild.load()) and the committed PUBLIC
+    # needs only its own dedicated export (DEDICATED_INPUTS: usage.dsgs-study.csv,
+    # the study's own period, never usage.csv) and the committed PUBLIC
     # data/dsgs_event_calendar_2025.csv (CEC policy data, not household-specific)
     # -- no raw CEC xlsx needed for the normal run (only --build-calendar needs
     # that, and CI never passes that flag)
@@ -729,8 +785,28 @@ def _assert_bill_periods_overlap_the_window():
         "coverage'.")
 
 
-def _synthetic_usage(path):
+def _study_window(name):
+    """The (first day, last day) a DEDICATED_INPUTS generator types as its own
+    study window, parsed out of its source text (the same independence from an
+    import as _pipeline_window_end)."""
+    _fname, first, last = DEDICATED_INPUTS[name]
+    src = (ANALYSIS / name).read_text()
+    out = []
+    for const in (first, last):
+        m = re.search(rf"^{const}\s*=\s*dt\.date\((\d{{4}}),\s*(\d{{1,2}}),\s*(\d{{1,2}})\)",
+                      src, re.M)
+        assert m, (f"{name}: {const} = dt.date(...) not found -- a generator with "
+                   "a dedicated input must type its own study window")
+        out.append(dt.date(*map(int, m.groups())))
+    assert out[0] <= out[1], f"{name}: study window ends before it starts"
+    return tuple(out)
+
+
+def _synthetic_usage(path, start=None, end=None):
     """A structurally faithful Green Button export with invented numbers.
+
+    `start`/`end` (both inclusive) default to the model-year fixture range;
+    a DEDICATED_INPUTS generator gets the same shape over its own study dates.
 
     Real shape, no real data: the 13-line preamble the loaders skip, the same
     column header, 96 slots a day, and DST days at 92 and 100 so the audit's
@@ -738,12 +814,18 @@ def _synthetic_usage(path):
     enough for every generator to exercise its real code path.
     """
     rows = []
-    d = SYNTH_START
-    while d <= SYNTH_END:
+    first = SYNTH_START if start is None else start
+    last = SYNTH_END if end is None else end
+    turns = [_rates.dst_transition_sundays(y)
+             for y in range(first.year, last.year + 1)]
+    springs = frozenset(s for s, _ in turns)
+    falls = frozenset(f for _, f in turns)
+    d = first
+    while d <= last:
         slots = [i * 0.25 for i in range(96)]
-        if d in DST_SPRINGS:
+        if d in springs:
             slots = [h for h in slots if not 2.0 <= h < 3.0]
-        elif d in DST_FALLS:
+        elif d in falls:
             slots = slots + [1.0, 1.25, 1.5, 1.75]
         for h in sorted(slots):
             solar = max(0.0, 3.2 * math.sin(math.pi * (h - 6.5) / 11.5)) if 6.5 < h < 18 else 0.0
@@ -767,9 +849,9 @@ def _synthetic_usage(path):
     head = ["Name,SYNTHETIC FIXTURE", "Address,SYNTHETIC", "Account Number,000000000",
             "Disclaimer,synthetic test fixture - no real data", "Title,CSV Export Electric Meter(s)",
             "Resource,Electric", "Meter Number,09999999", "Interval UOM,Minute(s)",
-            f"Reading Start,{SYNTH_START.month}/{SYNTH_START.day}/{SYNTH_START.year} 00:00",
-            f"Reading End,{SYNTH_END.month}/{SYNTH_END.day}/{SYNTH_END.year} 23:45",
-            f"Total Duration,{(SYNTH_END - SYNTH_START).days + 1} Days", "Total Usage,0",
+            f"Reading Start,{first.month}/{first.day}/{first.year} 00:00",
+            f"Reading End,{last.month}/{last.day}/{last.year} 23:45",
+            f"Total Duration,{(last - first).days + 1} Days", "Total Usage,0",
             "UOM,kWh",
             "Meter Number,Date,Start Time,Duration,Consumption,Generation,Net"]
     path.write_text("\n".join(head + rows) + "\n")
@@ -809,6 +891,11 @@ def _build_throwaway_root(tmp, synthetic):
         shutil.copy(f, tmp / f.name)
     if synthetic:
         _synthetic_usage(tmp / "usage.csv")
+        for name, (fname, _a, _b) in sorted(DEDICATED_INPUTS.items()):
+            first, last = _study_window(name)
+            # the study's own dates, with the same few days of slack each side
+            _synthetic_usage(tmp / fname, first - dt.timedelta(days=4),
+                             last + dt.timedelta(days=2))
         (tmp / "private" / "household.yaml").write_text(SYNTH_HOUSEHOLD)
         return tmp
     hh = ROOT / "private" / "household.yaml"
@@ -823,6 +910,11 @@ def _build_throwaway_root(tmp, synthetic):
         shutil.copytree(raw, tmp / "private" / "1-raw-data",
                         ignore=shutil.ignore_patterns(*RAW_DATA_EXCLUDE))
     shutil.copy(SANDBOX / "usage.csv", tmp / "usage.csv")
+    # A dedicated input that is not staged is NOT replaced by usage.csv: its
+    # generator fails closed, and the census reports that failure by name.
+    for fname, _a, _b in DEDICATED_INPUTS.values():
+        if (SANDBOX / fname).exists():
+            shutil.copy(SANDBOX / fname, tmp / fname)
     for extra in ("samA.csv", "samB.csv"):
         if (SANDBOX / extra).exists():
             shutil.copy(SANDBOX / extra, tmp / extra)
@@ -2406,6 +2498,7 @@ def case_check_coverage_reports_an_empty_measurement_as_its_own_failure():
 
 
 CASES = [
+    case_dedicated_inputs_are_declared_and_read,
     case_required_unittest_mapping_checks_actual_ids_and_outcomes,
     case_manifest_is_complete_and_exact,
     case_no_two_generators_own_the_same_artifact,

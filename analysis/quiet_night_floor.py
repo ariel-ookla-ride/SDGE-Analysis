@@ -4,8 +4,8 @@ and what is cutting it worth?
 
 Context (verify against sources, don't trust -- CLAUDE.md section 0). TECHNICAL.md
 section 3.11 (the `phantom` key in `data/extra_results.json`, itself an in-session
-computation with no committed generator -- see that section's closing note) reports
-a ~1 kW overnight import floor from 44 EV-free quiet nights and DE-PRIORITIZES it:
+computation with no committed generator and no stated period -- see that section's
+closing note) records a ~1 kW overnight import floor and DE-PRIORITIZES it:
 the owner identifies the cause as home-lab compute (owner-attested, not measured),
 so no action is taken and the floor is never costed. This script closes that gap:
 it re-measures the floor directly from interval data (not by reading the phantom
@@ -125,92 +125,41 @@ Methodology, acceptance-criterion by acceptance-criterion (issue #17):
    replace, the same convention tou_structure_stress.py and rates_history.py
    use) so the CLAUDE.md section 9 gate applies unchanged.
 
-The 43-vs-44 quiet-night discrepancy (issue #114), investigated -- including a
-correction to this investigation's own first pass:
-that pass checked EV presence only WITHIN the 43 nights this script's own gate
-already selected, which cannot test what an independently-applied EV-free rule
-would select from all 365 nights, and its "would cut the count to 5" claim was
-wrong as a result. Re-run correctly below: `behavior_rebuild.detect_sessions`
-cross-referenced against EVERY one of the 365 measured nights, not just the 43
-already accepted by HIGH_DEMAND_GATE_KW.
-  - TECHNICAL.md 3.11's "44 EV-free quiet nights" phrasing suggests phantom's
-    rule is EV-charging-session absence, not (or not only) this script's own
-    demand-magnitude gate. Classifying nights by "zero EV kWh in the window"
-    ALONE (no demand gate at all) gives: 1-5am window 69 (of 365 eligible),
-    0-5am 49 (365), 0-6am 42 (365), 1-6am 59 (365), 9pm-6am -- the literal
-    "overnight" reading -- 40 (of only 364 eligible: this wrapped window's
-    own final calendar date has no "next day" data to read, so it's excluded
-    as ineligible, not counted as non-quiet; see issue_114_investigation's
-    own n_eligible_nights field) -- several of these land close to 43/44 in
-    COUNT, which is the opposite of "falsified": a pure EV-absence rule is a
-    live, plausible candidate, not a ruled-out one. But none of these
-    EV-free-only variants reproduces phantom's own median/p10 (1.025/0.785
-    kW): every one comes out
-    higher on both (e.g. the closest-by-count 0-6am variant gives median
-    1.08, p10 0.822 -- notably above phantom's 1.025/0.785), so EV-absence
-    ALONE is not a sufficient rule either; some further filtering (a demand
-    component, a different EV-detection threshold, or something else) would
-    still be needed to land on phantom's own reported shape, not just its
-    count.
-  - A real gate-boundary case exists (verified as committed code, see
-    `may_boundary_night` below -- /review found this was still hand-typed
-    prose, the exact defect class this whole issue was filed over):
-    2026-05-03's 04:45 interval reads exactly 0.500 kWh (2.00 kW at the 4x
-    scaling here), landing exactly ON `HIGH_DEMAND_GATE_KW` under this
-    script's `>=` comparison, which excludes it. A `>` comparison (or an
-    equally defensible rule using a gate a hundredth of a kW higher) would
-    flip this one night to quiet -- a concrete illustration of how a single
-    interval's exact metered value can move the count by one at this
-    threshold. It is NOT confirmed as THE night phantom's original rule kept
-    differently: including it moves May's monthly median from 0.845 kW to
-    0.85 kW, while phantom's own May figure (monthly_kw["5"]) is 0.845 --
-    the same value this script already reproduces exactly without that
-    night. Since the issue's own diff of the two artifacts singles out JULY
-    as the one month whose median differs (1.04 here vs 1.035 published),
-    the missing 44th night -- if there is a single one -- more likely falls
-    in July, not May.
-  - A 1-5am gate sweep (the claim "every other July night's max power sits at
-    12 kW or higher" is factually wrong on the committed dataset: 2026-07-09
-    peaks at 4.40 kW and 2025-07-25 at 6.64 kW, both well under 12).
-    Re-run and actually executed, not hand-estimated: raising the gate DOES
-    add a 4th July quiet night, but only at >=4.5 kW, where it also grows the
-    TOTAL count to 62 (median 1.05, July median 1.045) -- far past phantom's
-    44. The current 2.0 kW gate is the only value tested that keeps the total
-    near phantom's 44 (43) while July stays at 3, not 4. Gate values in
-    between (2.5-4.4 kW) grow the total (51-61) without ever adding a 4th
-    July night. So a SINGLE uniform gate change cannot reach phantom's July
-    figure without also blowing the total count far past 44 -- if phantom's
-    rule really does differ from this script's specifically in July, it is
-    not a simple uniform-gate difference; a per-month or non-gate mechanism
-    would be needed, which was not tested here.
-  - `phantom` has no lost script to recover: `git log --diff-filter=A` on
-    `data/extra_results.json` shows it was added directly as a data file
-    (commit 29f8573, "Add soiling, cleaning-study, carbon, and extras data
-    outputs") with no accompanying generator, ever, in this repo's history --
-    consistent with `analysis/extra_results.py`'s own documentation that
-    `phantom` is a one-time in-session computation this repo has no
-    reproducible record of.
-  Conclusion: the exact night(s) and exact rule responsible for the 44-vs-43
-  gap are NOT recoverable from currently available evidence -- honestly
-  stated here rather than guessed (an under-powered test does not support a
-  "falsified" verdict, and the "12 kW or higher" claim cannot rule out a
-  demand-gate explanation). What IS established with evidence: an EV-session-absence
-  rule is a live, count-plausible candidate for phantom's "EV-free"
-  description (several tested windows land within a few nights of 43/44),
-  and EV-absence alone does NOT reproduce phantom's own median/p10 shape on
-  its own (every tested window's median/p10 comes out measurably above
-  phantom's 1.025/0.785 kW). What this evidence does NOT establish is WHY --
-  whether the original rule combined EV-detection with something else,
-  used a different EV-detection method/threshold than `detect_sessions`
-  entirely, or was not EV-based at all despite the "EV-free" label. The
-  available evidence bounds the space of plausible explanations; it does not
-  select a single one, and this docstring does not claim otherwise. No
-  artifact was changed as a result of this investigation -- this script's own
-  43/1.03 figures are its own honest, reproducible measurement, and `phantom`
-  stays frozen per issue #34/PR #103's deliberate decision (CLAUDE.md section
-  0: a discrepancy this small, once genuinely investigated and found
-  unreconcilable with available evidence, gets documented, not papered over
-  or guessed away in either direction).
+The quiet-night rule and how firmly the count rests on it (issue #114,
+night_floor.issue_114_investigation). Every figure there is computed on the
+CURRENT model window by a stated rule; none is a night chosen by eye.
+  - `ev_absence_by_window`: a different, independently applied rule -- nights
+    with ZERO detected EV-session kWh in a window (behavior_rebuild.
+    detect_sessions on every night of the window, no demand gate at all) --
+    for five windows, each with its own eligible-night denominator. It shows
+    how many nights an EV-absence rule keeps beside this script's
+    demand-magnitude gate.
+  - `gate_sweep`: this script's own 1-5am rule re-run at each gate in
+    GATE_SWEEP_KW (a regular 0.5 kW grid from the gate in use), giving the
+    quiet-night count and median at each. It shows how the count grows as the
+    gate is relaxed.
+  - `gate_boundary_nights`: the nights that decide the count at the gate in
+    use, selected by rule (BOUNDARY RULE below), never by hand:
+      (a) `at_exact_gate`: EVERY night whose 1-5am maximum equals
+          HIGH_DEMAND_GATE_KW exactly. The gate comparison is `>=`, so such a
+          night is excluded, and a `>` comparison would admit it: each entry
+          states the interval(s) that read the gate value, the night's median
+          if it were admitted, and its month's quiet-night median with and
+          without it.
+      (b) `nearest_above_gate`: the BOUNDARY_NIGHTS_SHOWN excluded nights
+          whose 1-5am maximum lies closest above the gate (ordered by that
+          maximum, then by date), with the gate at which each would be
+          admitted.
+    A night the window does not contain cannot appear: both lists are built
+    from the loaded frame.
+  The archived `phantom` record (data/extra_results.json) is NOT reconciled
+  against this run. It is an in-session computation with no committed
+  generator, added as a data file, and it states no period; analysis/
+  extra_results.py copies it through unchanged. A quiet-night count for the
+  model window set against a count whose period is not stated is not a
+  cross-check, so night_floor.cross_check_extra_results_json states the two
+  sets of figures separately and computes no gap between them. Which rule and
+  which nights produced the archived record is not determined.
 
 Inputs (same working-directory convention as every other generator in this
 package): usage.csv (behavior_rebuild.load()), samA.csv/samB.csv (Enphase SAM
@@ -401,20 +350,17 @@ def night_floor_series(d):
 
 
 def cross_check_night_floor(root, stats):
-    """Compares this fresh measurement against the already-published (but
-    generator-less, per TECHNICAL.md 3.11) `phantom` figures -- not a
-    dependency, a corroboration reported alongside the fresh numbers. The two
-    are ALLOWED to disagree (this script's 43-quiet-night rule is a new,
-    independently-designed per-night gate -- see night_floor_series's
-    docstring -- not a reimplementation of whatever produced `phantom`). The
-    resulting small gap (43 vs 44 nights, ~0.005 kW on the median) was
-    investigated for issue #114; see the module docstring's "43-vs-44
-    quiet-night discrepancy" section for the evidence gathered (a pure
-    EV-session-absence rule is count-plausible but doesn't reproduce
-    phantom's own median/p10 shape on its own; the exact rule and night(s)
-    are not recoverable from available evidence, since `phantom` predates
-    this repo's generator convention and no prior script for it exists
-    anywhere in this repo's git history)."""
+    """States the archived `phantom` figures (data/extra_results.json, an
+    in-session computation with no committed generator, TECHNICAL.md 3.11)
+    beside this run's fresh measurement, WITHOUT computing a gap (issue #325).
+
+    The archived record states no period, and analysis/extra_results.py copies
+    it through unchanged whatever the model window is. This run measures the
+    model window. A difference between a figure for a stated year and a figure
+    whose year is not stated is not a cross-check, so none is published: each
+    set of figures carries its own period, and `comparison` says why the two
+    are not compared. Not a dependency either way: this script re-measures the
+    floor from interval data and never reads the archived figure as an input."""
     path = root / "data" / "extra_results.json"
     if not path.exists():
         return None
@@ -423,10 +369,16 @@ def cross_check_night_floor(root, stats):
         return None
     return {
         "published_median_kw": phantom.get("baseload_kw_median"),
-        "this_run_median_kw": stats["median_kw"],
-        "gap_kw": round(stats["median_kw"] - phantom.get("baseload_kw_median", 0.0), 4),
         "published_quiet_nights": phantom.get("quiet_nights"),
+        "published_period": ("not stated: the archived record carries no "
+                             "date, window or generator"),
+        "this_run_median_kw": stats["median_kw"],
         "this_run_quiet_nights": stats["quiet_nights"],
+        "this_run_period": MW.SPAN_COMPACT,
+        "comparison": ("not computed: the archived record states no period, so "
+                       "it cannot be shown to cover the model window this run "
+                       "measures. The two sets of figures are stated "
+                       "separately; no gap between them is published"),
         "note": ("published in data/extra_results.json's phantom key, an "
                 "in-session computation with no committed generator "
                 "(TECHNICAL.md 3.11); this script re-measures independently, "
@@ -436,21 +388,36 @@ def cross_check_night_floor(root, stats):
     }
 
 
-# Boundary/sweep values quoted in this module's own docstring (issue #114's
-# investigation) and in TECHNICAL.md's 3.28 -- committed here as real code,
+# The rule-sensitivity figures (issue #114) -- committed here as real code,
 # not hand-typed prose: a hand-computed claim with no committed
 # script backing it can carry a factual error (CLAUDE.md section 9: "a script per
 # headline number").
 EV_ABSENCE_WINDOWS = ((1, 5), (0, 5), (0, 6), (1, 6), (21, 6))
-JULY_GATE_SWEEP_KW = (2.0, 2.5, 3.0, 3.5, 4.0, 4.4, 4.5, 5.0, 6.0, 6.64, 7.0)
+# A regular grid from the gate in use upward. No value on it is read off a
+# particular night.
+GATE_SWEEP_STEP_KW = 0.5
+GATE_SWEEP_POINTS = 11
+GATE_SWEEP_KW = tuple(round(HIGH_DEMAND_GATE_KW + GATE_SWEEP_STEP_KW * i, 2)
+                      for i in range(GATE_SWEEP_POINTS))
+# How many of the excluded nights nearest above the gate are listed.
+BOUNDARY_NIGHTS_SHOWN = 3
+BOUNDARY_RULE = (
+    "selected by rule from the nights of the model window, never by hand. "
+    "at_exact_gate: every night whose 1-5am maximum import power equals the "
+    f"exclusion gate ({HIGH_DEMAND_GATE_KW} kW) exactly; the gate comparison "
+    "is >=, so each is excluded and a > comparison would admit it. "
+    f"nearest_above_gate: the {BOUNDARY_NIGHTS_SHOWN} excluded nights whose "
+    "1-5am maximum lies closest above the gate, ordered by that maximum and "
+    "then by date.")
 
 
 def issue_114_investigation(d):
-    """Issue #114: reproduces, as real executed code (not prose), every
-    number this module's own docstring and TECHNICAL.md 3.28 cite about the
-    43-vs-44 quiet-night discrepancy -- so those figures can be pinned by a
-    test and can't silently go stale or be wrong the way a
-    hand-computed claim with no test can be.
+    """Issue #114: how firmly the quiet-night count rests on the rule, as
+    executed code on the loaded frame -- so every figure can be pinned by a
+    test and none can go stale the way a hand-computed claim can. Nothing
+    here names a calendar date: every night it reports is selected by a
+    stated rule from the frame, so a night the window does not contain
+    cannot be published.
 
     `ev_absence_by_window`: for each (start_h, end_h) in EV_ABSENCE_WINDOWS
     (a window where `start_h > end_h`, e.g. (21, 6), wraps to the next
@@ -458,30 +425,23 @@ def issue_114_investigation(d):
     EV-session kWh in that window -- classified independently of this
     module's own HIGH_DEMAND_GATE_KW gate, i.e. a pure EV-absence rule, not
     this script's demand-magnitude rule. Each entry's own `n_eligible_nights`
-    states its real denominator: 365 for every non-wrapped window, but only
-    364 for the wrapped one, whose own final calendar date has no "next day"
-    to read (see `n` below) -- do not assume every window's `n` is out of
-    the same 365. Includes median/p10 for the closest-by-count (0-6am)
-    window, since that's the one the docstrings cite by shape, not just
-    count.
+    states its real denominator: every night of the window for a non-wrapped
+    window, one fewer for the wrapped one, whose own final calendar date has
+    no "next day" to read (see `n` below). Includes median/p10 for the 0-6am
+    window.
 
-    `july_gate_sweep`: for each gate in JULY_GATE_SWEEP_KW, applied to this
-    module's own 1-5am-window/demand-gate rule (not the EV-absence rule
-    above), the resulting total quiet-night count and July-only count/median
-    -- the evidence for why a uniform gate change can't reach a 4th July
-    quiet night without also overshooting the total count.
+    `gate_sweep`: for each gate in GATE_SWEEP_KW, applied to this module's
+    own 1-5am-window/demand-gate rule (not the EV-absence rule above), the
+    resulting quiet-night count and median. Its first row is the gate in use
+    and must equal night_floor_series()'s own count.
 
-    `july_boundary_nights`: the two real nights (2026-07-09, 2025-07-25)
-    whose 1-5am max power an earlier draft of this investigation wrongly
-    claimed were "12 kW or higher" -- their real values, from this same
-    run, so that specific error can never be silently reintroduced.
-
-    `may_boundary_night`: the 2026-05-03 gate-boundary case this
-    investigation's own docstring cites by hand (04:45's exact 1-5am kWh
-    reading, and this script's real May quiet-night median with and without
-    that night included) -- committed as real code (/review found this one
-    was still hand-typed prose, the exact defect class this whole issue was
-    filed over) rather than left unverified."""
+    `gate_boundary_nights`: BOUNDARY_RULE. `at_exact_gate` lists every night
+    whose 1-5am maximum equals the gate exactly, with the interval(s) that
+    read the gate value, the night's median if it were admitted and its
+    month's quiet-night median with and without it. `nearest_above_gate`
+    lists the BOUNDARY_NIGHTS_SHOWN excluded nights closest above the gate
+    and the count the rule would give if the gate were raised just past
+    each."""
     d = d.copy()
     d["date"] = d.dt.dt.date
     d["kw"] = d.Consumption.astype(float) * 4.0
@@ -500,8 +460,8 @@ def issue_114_investigation(d):
         #
         # A FIXED "hours * 4" expected-interval count
         # is the wrong test for that -- it also rejects genuine, complete
-        # DST-transition nights (2025-11-02 fall-back has 20 real intervals
-        # in a nominal 4-hour window; 2026-03-08 spring-forward has 12),
+        # DST-transition nights (the fall-back night has 20 real intervals
+        # in a nominal 4-hour window; the spring-forward night has 12),
         # which are real, complete observations that happen to be a
         # different wall-clock length that day, not missing data. The two
         # cases look identical by interval COUNT alone but need opposite
@@ -548,80 +508,71 @@ def issue_114_investigation(d):
             entry["p10_kw"] = round(float(np.percentile(meds, 10)), 4)
         ev_absence_by_window[label] = entry
 
+    # one pass: each night's 1-5am intervals, maximum and median
+    nights = []
+    for date, g in d.groupby("date"):
+        night = g[(g["hour"] >= NIGHT_START_H) & (g["hour"] < NIGHT_END_H)]
+        if night.empty:
+            continue
+        nights.append((date, float(night["kw"].max()), float(night["kw"].median()), night))
+
     def gate_sweep_row(gate_kw):
-        quiet = []
-        for date, g in d.groupby("date"):
-            night = g[(g["hour"] >= 1) & (g["hour"] < 5)]
-            if not night.empty and night["kw"].max() < gate_kw:
-                quiet.append((date, float(night["kw"].median())))
-        meds = np.array([m for _, m in quiet])
-        july = np.array([m for dd, m in quiet if dd.month == 7])
+        meds = np.array([med for _, mx, med, _ in nights if mx < gate_kw])
         return {
             "gate_kw": gate_kw,
-            "n_total": len(quiet),
+            "n_total": len(meds),
             "median_kw": round(float(np.median(meds)), 4) if len(meds) else None,
-            "n_july": len(july),
-            "median_july_kw": round(float(np.median(july)), 4) if len(july) else None,
         }
 
-    def night_max_1_5am(date_str):
-        target = dt.date.fromisoformat(date_str)
-        night = d[(d["date"] == target) & (d["hour"] >= 1) & (d["hour"] < 5)]
-        return round(float(night["kw"].max()), 2) if not night.empty else None
+    quiet_by_month = {}
+    for date, mx, med, _ in nights:
+        if mx < HIGH_DEMAND_GATE_KW:
+            quiet_by_month.setdefault((date.year, date.month), []).append(med)
 
-    def may_boundary_night():
-        """This module's own gate (HIGH_DEMAND_GATE_KW, the SAME rule
-        night_floor_series() uses, not the EV-absence or July-sweep rules
-        above): 2026-05-03's 04:45 interval and its effect on May's own
-        quiet-night median if that one night's `>=` gate exclusion were
-        relaxed to `>`."""
-        target = dt.date(2026, 5, 3)
-        night = d[(d["date"] == target) & (d["hour"] >= 1) & (d["hour"] < 5)]
-        if night.empty:
-            return None
-        interval_045 = night[night["hour"] == 4.75]  # `hour` is a fractional-hour
-                                                     # float (4.75 == 4:45), not a
-                                                     # separate hour/minute pair
-        max_kw = float(night["kw"].max())
-        median_kw = round(float(night["kw"].median()), 4)
+    def hhmm(hour):
+        return f"{int(hour):02d}:{int(round((hour % 1) * 60)):02d}"
 
-        daily_series, _ = night_floor_series(d)
-        may_meds_without = [r["median_kw"] for r in daily_series
-                            if r["date"].startswith("2026-05") and r["median_kw"] is not None]
-        may_median_without = round(float(np.median(may_meds_without)), 4) if may_meds_without else None
-        may_median_with = round(float(np.median(may_meds_without + [median_kw])), 4) \
-            if may_meds_without else None
+    at_exact_gate = []
+    for date, mx, med, night in sorted(nights, key=lambda n: n[0]):
+        if mx != HIGH_DEMAND_GATE_KW:
+            continue
+        month = quiet_by_month.get((date.year, date.month), [])
+        at_gate = night[night["kw"] == HIGH_DEMAND_GATE_KW]
+        at_exact_gate.append({
+            "date": str(date),
+            "night_max_kw": round(mx, 4),
+            "intervals_at_gate": [{"start": hhmm(h), "kwh": round(k / 4, 4)}
+                                  for h, k in zip(at_gate["hour"], at_gate["kw"])],
+            "night_median_kw_if_included": round(med, 4),
+            "excluded_under_current_gte_gate": True,
+            "month": f"{date.year}-{date.month:02d}",
+            "month_quiet_nights_without_this_night": len(month),
+            "month_median_kw_without_this_night": (
+                round(float(np.median(month)), 4) if month else None),
+            "month_median_kw_with_this_night": round(float(np.median(month + [med])), 4),
+        })
 
-        # /review found the prose's "this ONE night" phrasing (below) was an
-        # unasserted uniqueness claim -- computed here, not just eyeballed,
-        # so a future archive regeneration that adds a second night at
-        # exactly the gate value elsewhere in the year fails the pin instead
-        # of silently falsifying the docstring's "one night" framing.
-        n_at_exact_gate = sum(
-            1 for date, g in d.groupby("date")
-            if not (n2 := g[(g["hour"] >= 1) & (g["hour"] < 5)]).empty
-            and float(n2["kw"].max()) == HIGH_DEMAND_GATE_KW
-        )
-
-        return {
-            "interval_04:45_kwh": round(float(interval_045["kw"].iloc[0]) / 4, 4)
-                                 if not interval_045.empty else None,
-            "night_max_kw": round(max_kw, 4),
-            "night_median_kw_if_included": median_kw,
-            "gate_kw": HIGH_DEMAND_GATE_KW,
-            "excluded_under_current_gte_gate": max_kw >= HIGH_DEMAND_GATE_KW,
-            "n_nights_at_exact_gate": n_at_exact_gate,
-            "may_median_kw_without_this_night": may_median_without,
-            "may_median_kw_with_this_night": may_median_with,
-        }
+    above = sorted(((mx, date) for date, mx, _, _ in nights if mx > HIGH_DEMAND_GATE_KW))
+    nearest_above_gate = [
+        {"date": str(date),
+         "night_max_kw": round(mx, 4),
+         "above_gate_by_kw": round(mx - HIGH_DEMAND_GATE_KW, 4),
+         # every night with a 1-5am maximum at or below this one would be quiet
+         # under a gate just above it
+         "quiet_nights_if_gate_just_above": sum(1 for _, m2, _, _ in nights if m2 <= mx)}
+        for mx, date in above[:BOUNDARY_NIGHTS_SHOWN]]
 
     return {
         "ev_absence_by_window": ev_absence_by_window,
-        "july_gate_sweep": [gate_sweep_row(g) for g in JULY_GATE_SWEEP_KW],
-        "may_boundary_night": may_boundary_night(),
-        "july_boundary_nights": {
-            "2026-07-09": night_max_1_5am("2026-07-09"),
-            "2025-07-25": night_max_1_5am("2025-07-25"),
+        "gate_sweep": [gate_sweep_row(g) for g in GATE_SWEEP_KW],
+        "gate_boundary_nights": {
+            "rule": BOUNDARY_RULE,
+            "gate_kw": HIGH_DEMAND_GATE_KW,
+            "nights_in_window": len(nights),
+            "n_nights_at_exact_gate": len(at_exact_gate),
+            "at_exact_gate": at_exact_gate,
+            "nights_shown_above_gate": BOUNDARY_NIGHTS_SHOWN,
+            "nearest_above_gate": nearest_above_gate,
         },
     }
 
@@ -1479,11 +1430,11 @@ def main():
                 "low, letting spillover contaminate the aggregate; a "
                 "per-night gate excludes the WHOLE night once any interval in "
                 "it crosses the threshold, which is the more appropriate "
-                "shape for isolating an all-night continuous floor. The "
-                "resulting per-night median/p10/p90 matches the phantom "
-                "key's own values closely (see night_floor."
-                "cross_check_extra_results_json) even though this script is "
-                "the first committed generator for either rule."),
+                "shape for isolating an all-night continuous floor. This "
+                "script is the first committed generator for either rule; "
+                "the archived phantom figures state no period and are not "
+                "compared with this run (see night_floor."
+                "cross_check_extra_results_json)."),
         },
     }
 

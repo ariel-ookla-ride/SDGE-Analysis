@@ -180,6 +180,106 @@ def case_trailing_placeholder_day_is_dropped_from_coverage():
     raise AssertionError("expected the placeholder day to be dropped from coverage")
 
 
+def case_placeholder_final_day_rule_on_hand_built_exports():
+    """The ONE placeholder rule (analysis/interval_export.py, issue #325), on
+    hand-built exports. A day is a placeholder only when it is the export's
+    LAST day, carries that calendar day's full set of slots, and every channel
+    of every slot is zero. Each line below is one export:
+
+      last day 96 zero slots                          -> that day
+      an all-zero day in the MIDDLE, last day real    -> None (never mid-export)
+      last day zero but for one 0.01 kWh export slot  -> None (a real reading)
+      last day: consumption all zero, generation not  -> None (every channel)
+      last day: generation all zero, consumption not  -> None (a real night-only
+                                                         day is not a placeholder)
+      last day only 40 zero slots                     -> None (truncated, not posted-later)
+      spring-forward Sunday last, 92 zero slots       -> that day
+      spring-forward Sunday last, 96 zero slots       -> None (not that day's set)
+      fall-back Sunday last, 100 zero slots           -> that day
+      two all-zero days at the end                    -> only the last one
+      no rows                                         -> None"""
+    import interval_export as IE
+    d1, d2, d3 = dt.date(2026, 4, 1), dt.date(2026, 4, 2), dt.date(2026, 4, 3)
+
+    def export(*days):
+        return [(d, h, (imp, exp)) for day in days for d, h, imp, exp in day]
+
+    def zeros(d):
+        return _day(d, imp=0.0, exp=0.0)
+
+    assert IE.placeholder_final_day(export(_day(d1), _day(d2), zeros(d3))) == d3
+    assert IE.placeholder_final_day(export(_day(d1), zeros(d2), _day(d3))) is None
+    one_export = zeros(d3)
+    one_export[50] = (d3, one_export[50][1], 0.0, 0.01)
+    assert IE.placeholder_final_day(export(_day(d1), _day(d2), one_export)) is None
+    assert IE.placeholder_final_day(export(_day(d1), _day(d3, imp=0.0, exp=0.3))) is None
+    night_only = [(d, h, (0.4 if h < 6 else 0.0), 0.0) for d, h, _i, _e in zeros(d3)]
+    assert IE.placeholder_final_day(export(_day(d1), night_only)) is None
+    assert IE.placeholder_final_day(export(_day(d1), zeros(d3)[:40])) is None
+    spring, fall = T.dst_dates(2026)
+    before = spring - dt.timedelta(days=1)
+    assert len(zeros(spring)) == 92 and len(zeros(fall)) == 100
+    assert IE.placeholder_final_day(export(_day(before), zeros(spring))) == spring
+    wrong_set = [(spring, h, 0.0, 0.0) for h in T.CANONICAL_SLOTS]
+    assert len(wrong_set) == 96
+    assert IE.placeholder_final_day(export(_day(before), wrong_set)) is None
+    assert IE.placeholder_final_day(
+        export(_day(fall - dt.timedelta(days=1)), zeros(fall))) == fall
+    assert IE.placeholder_final_day(export(_day(d1), zeros(d2), zeros(d3))) == d3
+    assert IE.placeholder_final_day([]) is None
+    # order of the rows does not matter
+    shuffled = export(zeros(d3), _day(d1), _day(d2))
+    assert IE.placeholder_final_day(shuffled) == d3
+    return ("the last day is dropped only with its full slot set and every channel "
+            "zero: 11 hand-built exports, including a mid-export zero day, a real "
+            "night-only last day, a truncated last day and both DST Sundays")
+
+
+def case_every_export_reader_uses_the_one_placeholder_rule():
+    """One helper, not three copies. Read from the source of the three scripts
+    that drop a placeholder day: each calls interval_export.placeholder_final_day,
+    none carries its own zero-day test beside it, and each artifact field that
+    records the dropped day is written by that script. On the committed
+    artifacts the three recorded days must agree for the one staged export."""
+    import ast
+    here = pathlib.Path(T.__file__).resolve().parent
+    for name in ("tou_audit.py", "nbc_bill_reconciliation.py", "service_headroom.py"):
+        src = (here / name).read_text()
+        tree = ast.parse(src)
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute)
+                 and n.func.attr == "placeholder_final_day"
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "IE"]
+        assert calls, f"{name} does not call interval_export.placeholder_final_day"
+        assert "import interval_export as IE" in src, name
+        for own in ("energy_by_day[placeholder] == 0.0", "if d == last)",
+                    "if key[0] == last)"):
+            assert own not in src, f"{name} still carries its own placeholder test: {own}"
+        assert "placeholder_final_day" in src and "IE.RULE" in src, name
+    data = here.parent / "data"
+    recorded = {}
+    doc = json.loads((data / "tou_audit_summary.json").read_text())
+    recorded["tou_audit"] = doc["coverage"]["placeholder_final_day_dropped"]
+    doc = json.loads((data / "service_headroom.json").read_text())
+    recorded["service_headroom"] = doc["provenance"]["placeholder_final_day_dropped"]
+    doc = json.loads((data / "nbc_bill_reconciliation.json").read_text())
+    by_export = doc["placeholder_final_day_by_export"]
+    assert [0 if d is None else 1 for d in by_export] == \
+        doc["placeholder_final_days_dropped_by_export"], doc
+    # the canonical export is the first one nbc reads and the one the other two read
+    recorded["nbc_bill_reconciliation"] = by_export[0]
+    assert len(set(recorded.values())) == 1, recorded
+    day = recorded["tou_audit"]
+    summary = json.loads((data / "tou_audit_summary.json").read_text())
+    if day is not None:
+        # the dropped day is the export's declared last day, one past coverage
+        assert summary["declared_range"][1] == day, (summary["declared_range"], day)
+        assert (dt.date.fromisoformat(day) - dt.date.fromisoformat(
+            summary["coverage"]["interval_end"])).days == 1, summary["coverage"]
+    return (f"tou_audit, nbc_bill_reconciliation and service_headroom each call the "
+            f"shared rule and record the same dropped day for the staged export: {day}")
+
+
 def case_interior_zero_energy_day_disqualifies_its_period():
     period = "4/1/26 - 4/30/26"
     start, end = T.parse_period(period)
@@ -923,6 +1023,8 @@ CASES = [
     case_dst_slot_counts_are_not_accepted_on_ordinary_days,
     case_malformed_day_disqualifies_its_period,
     case_trailing_placeholder_day_is_dropped_from_coverage,
+    case_placeholder_final_day_rule_on_hand_built_exports,
+    case_every_export_reader_uses_the_one_placeholder_rule,
     case_interior_zero_energy_day_disqualifies_its_period,
     # billed-bucket completeness
     case_load_billed_rejects_inconsistent_parse,

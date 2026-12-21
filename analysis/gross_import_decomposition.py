@@ -122,6 +122,63 @@ TEMPLATE_END = dt.date(2026, 6, 25)
 import model_window as MW  # noqa: E402
 
 
+def soiling_record_period(soiling):
+    """What this script takes from data/soiling_results.json, and for which
+    period that artifact was built.
+
+    ONLY the 2024 cleaning-event block (sanity_check_2024_cleaning) is read: a
+    dated single event with its own control years. The artifact's model-year
+    figures (its soiling rate, its rain events, its annual economics) are NOT
+    read. The soiling study keeps its own window until it is rerun, so that
+    window can differ from this script's model window; when it does, the
+    artifact says so, names both, and states that nothing built on the
+    soiling study's window is used here.
+
+    Returns {"record": {...}, "sentence": text to append to the basis}."""
+    window = soiling.get("meta", {}).get("window")
+    event = soiling.get("sanity_check_2024_cleaning", {}).get("cleaning_date")
+    try:
+        first, last = (dt.date.fromisoformat(str(x)[:10]) for x in window)
+    except (TypeError, ValueError):
+        return {"record": {"soiling_study_window": "not stated in data/soiling_results.json",
+                           "model_window": [MW.START_ISO, MW.END_ISO],
+                           "same_window_as_model": "not determined",
+                           "block_read": "sanity_check_2024_cleaning",
+                           "event_date": event},
+                "sentence": (" data/soiling_results.json states no study window; only "
+                             "its 2024 cleaning-event block is read here.")}
+    same = (first, last) == (MW.START, MW.END)
+    record = {"soiling_study_window": [first.isoformat(), last.isoformat()],
+              "model_window": [MW.START_ISO, MW.END_ISO],
+              "same_window_as_model": same,
+              "block_read": "sanity_check_2024_cleaning",
+              "event_date": event}
+    if same:
+        return {"record": record, "sentence": ""}
+    return {"record": record,
+            "sentence": (
+                f" data/soiling_results.json is the soiling study's record for its own "
+                f"window, {first.isoformat()}..{last.isoformat()}; it is not regenerated "
+                f"for this model year ({MW.SPAN_COMPACT}). Only its 2024 cleaning-event "
+                "block is read here; no figure built on the soiling study's window (its "
+                "soiling rate, rain events or annual economics) is used.")}
+
+
+def _soiling_source_label():
+    """The data_sources suffix for the soiling artifact: its own window, when
+    that is not the model window."""
+    path = DATA / "soiling_results.json"
+    if not path.exists():
+        return ""
+    record = soiling_record_period(json.loads(path.read_text()))["record"]
+    if record["same_window_as_model"] is True:
+        return ""
+    window = record["soiling_study_window"]
+    stated = "..".join(window) if isinstance(window, list) else window
+    return (f"; only its 2024 cleaning-event block is read; the artifact's own study "
+            f"window is {stated}, not the model window")
+
+
 def _export_span():
     """`<first day>..<last day>` of the meter export, read from the bill
     audit's published coverage record (data/tou_audit_summary.json, which
@@ -961,6 +1018,7 @@ def degradation_block():
     soiling = json.loads((DATA / "soiling_results.json").read_text())
     sanity = soiling.get("sanity_check_2024_cleaning", {})
     single_event_swing_pct = sanity.get("known_cleaning_gain_pct")
+    soiling_period = soiling_record_period(soiling)
 
     peak_to_trough_pct = (max(eff.values()) - min(eff.values())) / min(eff.values()) * 100
 
@@ -1008,7 +1066,9 @@ def degradation_block():
             "production and control years; attribution to cleaning is not "
             "a direct meter measurement. It is reused read-only from "
             "analysis/soiling_analysis.py, never recomputed here, and does "
-            "not establish a full-year correction or bound."),
+            "not establish a full-year correction or bound."
+            + soiling_period["sentence"]),
+        "single_event_soiling_source_period": soiling_period["record"],
         # WHICH OF THE REPORT'S CLAIMS IS STILL SOMETHING TO RECONCILE AGAINST.
         # This block used to pin the report's naive band as a hand-typed
         # "existing_report_naive_range_pct_per_yr": [1.3, 1.7] literal, from
@@ -1206,7 +1266,8 @@ def build():
                 f"data/pvoutput_daily.csv, data/enphase_daily_production.csv ({MW.SPAN_COMPACT} daily production)",
                 "data/pvoutput_yearly_2020-2025.csv (6-year annual production)",
                 "data/weather_daily_tmean.csv (Open-Meteo daily mean temperature, same trailing year)",
-                "data/soiling_results.json (soiling validation target, reused read-only)",
+                "data/soiling_results.json (soiling validation target, reused read-only"
+                + _soiling_source_label() + ")",
                 "private/1-raw-data/enphase_sam8760_{2025,2026}.csv via samA.csv/samB.csv (SAM hourly load; physical provenance unresolved)",
                 f"private raw Green Button 15-min export (usage.csv, {_export_span()})",
                 "analysis/behavior_rebuild.py detect_sessions() (EV attribution, reused read-only)",

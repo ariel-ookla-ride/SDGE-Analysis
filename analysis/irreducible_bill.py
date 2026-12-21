@@ -525,21 +525,82 @@ def worst_residual(rows):
 # ---------------------------------------------------------------------------
 # Step 3: the 12-month floor
 # ---------------------------------------------------------------------------
+def fixed_charge_sentences(monthly_fee_usd, n_fee, base_services_usd, n_base):
+    """The two sentences the artifact prints about WHICH fixed charges the
+    audit's periods billed, written from the counts build_floor() found.
+
+    Returns {"note": twelve_month_floor.tariff_transition_note,
+             "floor": the clause of the caveat that says what the floor is}.
+    Three cases, each stating only what the audit holds: both kinds, the Base
+    Services Charge alone, or the Monthly Service Fee alone. A kind that no
+    period billed is said to be absent; it is never given a share."""
+    if n_fee < 0 or n_base < 0 or n_fee + n_base == 0:
+        raise SystemExit(
+            f"fixed_charge_sentences: {n_fee} Monthly Service Fee periods and "
+            f"{n_base} Base Services Charge periods describe no audit")
+    total = n_fee + n_base
+    own = ("Each period's own fixed_charge_usd is what THAT period actually "
+           "billed -- the per-day rate is never applied backward onto a period "
+           "billed the flat fee.")
+    if n_fee and n_base:
+        return {
+            "note": (
+                f"{n_fee} of {total} periods in this window "
+                "billed the pre-2025-10-01 flat Monthly Service Fee ($16.00/month); "
+                f"{n_base} billed the per-day Base Services Charge "
+                "($0.79343/day) that replaced it 2025-10-01. " + own),
+            "floor": (
+                f"${monthly_fee_usd:,.2f} of the flat Monthly Service Fee in "
+                f"{n_fee} periods plus ${base_services_usd:,.2f} of the per-day "
+                f"Base Services Charge, which replaced that fee, in {n_base} "
+                "periods"),
+        }
+    if n_base:
+        return {
+            "note": (
+                f"All {total} periods in this window billed the per-day Base "
+                "Services Charge ($0.79343/day), in force from 2025-10-01. No "
+                "period in this window billed the flat Monthly Service Fee "
+                "($16.00/month) that it replaced. " + own),
+            "floor": (
+                f"${base_services_usd:,.2f} of the per-day Base Services Charge "
+                f"in {n_base} periods, the only fixed charge any period of the "
+                "audit billed (no period billed the flat Monthly Service Fee "
+                "that it replaced on 2025-10-01)"),
+        }
+    return {
+        "note": (
+            f"All {total} periods in this window billed the pre-2025-10-01 flat "
+            "Monthly Service Fee ($16.00/month). No period in this window billed "
+            "the per-day Base Services Charge ($0.79343/day) that replaced it "
+            "2025-10-01. " + own),
+        "floor": (
+            f"${monthly_fee_usd:,.2f} of the flat Monthly Service Fee in {n_fee} "
+            "periods, the only fixed charge any period of the audit billed (no "
+            "period billed the per-day Base Services Charge that replaced it on "
+            "2025-10-01)"),
+    }
+
+
 def build_floor(rows):
     """The STRICT, unconditional floor -- fixed_charge alone -- summed over
     parse_bills.SUMMARY_STATEMENTS_ELEC -- this repo's fixed bill audit, a
-    pinned list of statements and not the latest statements in the corpus
-    (12 statements; the 2025-10-31 statement
-    carries two periods, both in-window by construction since they share its
-    statement_date, so the window covers 13 periods).
+    pinned list of statements and not the latest statements in the corpus.
+    A statement can carry more than one billing period; every period of a
+    listed statement is in the window by construction, since the periods
+    share its statement_date. The artifact records the period count it found
+    (window_period_count); it is not typed here.
 
     strictly_irreducible_usd (bucket 1, fixed_charge) is the ONLY figure this
     function calls a floor: it is billed no matter what, even at zero kWh
     imported, and no purchase -- battery, behavior change, or bigger panel --
-    changes that. Over the audit it is the fixed charges actually billed: the
-    flat Monthly Service Fee on the periods before 2025-10-01 and the per-day
-    Base Services Charge on the periods from that date. The two component
-    sums are published beside the total and must add up to it.
+    changes that. Over the audit it is the fixed charges actually billed. Two
+    kinds exist in the corpus: the flat Monthly Service Fee on periods before
+    2025-10-01 and the per-day Base Services Charge on periods from that
+    date. An audit can hold both kinds or only one; the two component sums
+    (either can be $0.00 over zero periods) are published beside the total
+    and must add up to it, and every sentence about them is written from the
+    counts found (fixed_charge_sentences()), never from an expected mix.
 
     non_bypassable_usd_historical (bucket 2) is reported ALONGSIDE it, not
     summed into it. It is real money, actually billed over this same window,
@@ -562,8 +623,9 @@ def build_floor(rows):
     9's rule, applied to a floor rather than a projection): each period's
     fixed_charge_usd is that period's OWN ACTUALLY BILLED fixed charge --
     $16.00/month before 2025-10-01, $0.79343/day after -- never today's rate
-    applied backward. The transition falls inside this window: of the 13
-    periods, the ones below list which used which.
+    applied backward. Whether the transition falls inside the window depends
+    on the audit: periods_on_monthly_service_fee and
+    periods_on_base_services_charge list which periods billed which.
 
     SANITY-CHECKED, NOT bounded by, the window total. combined_usd_historical (fixed_charge +
     non_bypassable_gross) is NOT guaranteed to sit below
@@ -669,13 +731,8 @@ def build_floor(rows):
         "combined_pct_of_total_historical": combined_pct,
         "historical_gross_kwh_window": historical_gross_kwh_window,
         "total_current_charges_usd": total_current_charges_usd,
-        "tariff_transition_note": (
-            f"{len(monthly_fee_periods)} of {len(window_rows)} periods in this window "
-            "billed the pre-2025-10-01 flat Monthly Service Fee ($16.00/month); "
-            f"{len(bsc_periods)} billed the per-day Base Services Charge "
-            "($0.79343/day) that replaced it 2025-10-01. Each period's own "
-            "fixed_charge_usd is what THAT period actually billed -- the per-day "
-            "rate is never applied backward onto a period billed the flat fee."),
+        "tariff_transition_note": fixed_charge_sentences(
+            monthly_fee_usd, len(monthly_fee_periods), bsc_usd, len(bsc_periods))["note"],
         "periods_on_monthly_service_fee": monthly_fee_periods,
         "periods_on_base_services_charge": bsc_periods,
     }
@@ -1091,9 +1148,9 @@ def build_baseline_floor_fraction(gross):
     model_baseline_current_rates (data/package_results.json) is a FULLY
     current-rate MODEL of the no-package/baseline scenario: the household's
     own historical interval data, priced at TODAY'S tariff throughout,
-    including today's BSC and NBC. twelve_month_floor's split ($264.10
-    fixed / $479.76 non-bypassable) is ACTUAL and HISTORICAL -- a real mix
-    of pre- and post-2025-10-01 tariffs, whatever each period billed.
+    including today's BSC and NBC. twelve_month_floor's split (fixed /
+    non-bypassable) is ACTUAL and HISTORICAL -- whatever each audit period
+    billed, at the tariff in force for it.
     Dividing the historical split by the current-rate total mixes rate
     vintages (CLAUDE.md 9), for the baseline exactly as for the LOW/MID/HIGH
     package fractions in build_package_floor_fractions().
@@ -1200,10 +1257,11 @@ def group_periods_by_true_up_year(rows, true_up_date_by_stmt):
     statement_date, period, days, net_kwh) by the true-up date the printed
     field on their OWN statement names -- NOT by
     parse_bills.SUMMARY_STATEMENTS_ELEC's fixed 12-statement bill
-    audit, which straddles two different true-up years on this corpus: of
-    its 13 periods the first 7 print true-up date 12/26/2025 and the last
-    6 print 12/28/2026 -- two different actual settlement years, which must
-    not be summed together as if they were one "annual" figure.
+    audit, which can straddle two different true-up years: its earlier
+    periods then print one true-up date and its later periods the next
+    (the artifact's true_up_years lists each group and its period count) --
+    two different actual settlement years, which must not be summed
+    together as if they were one "annual" figure.
 
     true_up_date_by_stmt maps each row's statement_date to an already-
     resolved dt.date (statement_true_up_date() in real use, reading the
@@ -1347,12 +1405,12 @@ def build_minimum_bill_provision(rows, statements):
         own annual NEM TRUE-UP year, which is anchored to this household's
         PTO date (12/27/2019) and prints its own "True-Up Date:" field on
         every statement. parse_bills.SUMMARY_STATEMENTS_ELEC is a fixed
-        12-statement BILLING audit, not that year: on this corpus its 13
-        periods straddle TWO different true-up years -- printed true-up
-        date 12/26/2025 on its first 7 periods, 12/28/2026 on its last 6
-        -- so a sum across the audit mixes partial data from two
-        settlement years and is not "net generator for the year" in the
-        sense the provision means it.
+        12-statement BILLING audit, not that year: where its periods
+        straddle TWO different true-up years (the artifact's true_up_years
+        lists the printed true-up date and the period count of each group),
+        a sum across the audit mixes partial data from two settlement
+        years and is not "net generator for the year" in the sense the
+        provision means it.
 
         statement_true_up_date() reads each statement's own printed
         True-Up Date field (bd._TRUE_UP_FIELD, reused read-only) and
@@ -1555,11 +1613,8 @@ CAVEAT_TEMPLATE = (
     "genuine, unconditional floor: the fixed charge, billed no matter "
     "what the household buys or does, even at zero kWh imported. In "
     "twelve_month_floor it is the fixed charges actually billed over the fixed "
-    "bill audit: ${monthly_fee_usd:,.2f} of the flat Monthly Service Fee in "
-    "{monthly_fee_periods} periods plus ${base_services_usd:,.2f} of the per-day "
-    "Base Services Charge, which replaced that fee, in {base_services_periods} "
-    "periods. In package_floor_fractions and baseline_floor it is the current "
-    "per-day Base Services Charge alone. "
+    "bill audit: {fixed_charge_floor}. In package_floor_fractions and "
+    "baseline_floor it is the current per-day Base Services Charge alone. "
     "non_bypassable_usd_historical / non_bypassable_usd is a SEPARATE figure, "
     "not summed into the floor: non-bypassable charges (NBC). Historical NBC "
     "dollars come from bills; modeled NBC uses positive physical interval net. "
@@ -1750,10 +1805,11 @@ def caveat_text(service_start, service_end, floor):
     return CAVEAT_TEMPLATE.format(
         audit_service_start=service_start.isoformat(),
         audit_service_end=service_end.isoformat(),
-        monthly_fee_usd=floor["strictly_irreducible_monthly_service_fee_usd"],
-        monthly_fee_periods=len(floor["periods_on_monthly_service_fee"]),
-        base_services_usd=floor["strictly_irreducible_base_services_charge_usd"],
-        base_services_periods=len(floor["periods_on_base_services_charge"]))
+        fixed_charge_floor=fixed_charge_sentences(
+            floor["strictly_irreducible_monthly_service_fee_usd"],
+            len(floor["periods_on_monthly_service_fee"]),
+            floor["strictly_irreducible_base_services_charge_usd"],
+            len(floor["periods_on_base_services_charge"]))["floor"])
 
 
 def build():

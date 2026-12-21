@@ -397,7 +397,8 @@ class CensusMeasurement:
         for rel, digest in _tree(tmp / 'private').items():
             if self.request['snapshot']['private'].get(rel) != digest:
                 raise GateError('census private copy differs from snapshot')
-        for name in ('usage.csv', 'samA.csv', 'samB.csv'):
+        from dry_run import CWD_FIXTURES   # one list of staged inputs
+        for name in CWD_FIXTURES:
             if (tmp / name).exists() and sha256(tmp / name) != self.request['snapshot']['private'].get('verify/' + name):
                 raise GateError('census staged input differs from snapshot')
 

@@ -2227,10 +2227,12 @@
   ],
   "cross_check_extra_results_json": {
    "published_median_kw": 1.025,
-   "this_run_median_kw": 1.0,
-   "gap_kw": -0.025,
    "published_quiet_nights": 44,
+   "published_period": "not stated: the archived record carries no date, window or generator",
+   "this_run_median_kw": 1.0,
    "this_run_quiet_nights": 47,
+   "this_run_period": "2025-11-26..2026-11-25",
+   "comparison": "not computed: the archived record states no period, so it cannot be shown to cover the model window this run measures. The two sets of figures are stated separately; no gap between them is published",
    "note": "published in data/extra_results.json's phantom key, an in-session computation with no committed generator (TECHNICAL.md 3.11); this script re-measures independently, with its own independently-designed per-night rule (see night_floor.selection_caveat and the module docstring), rather than reading that figure as an input"
   },
   "issue_114_investigation": {
@@ -2258,98 +2260,107 @@
      "n_eligible_nights": 364
     }
    },
-   "july_gate_sweep": [
+   "gate_sweep": [
     {
      "gate_kw": 2.0,
      "n_total": 47,
-     "median_kw": 1.0,
-     "n_july": 3,
-     "median_july_kw": 1.04
+     "median_kw": 1.0
     },
     {
      "gate_kw": 2.5,
      "n_total": 54,
-     "median_kw": 1.02,
-     "n_july": 3,
-     "median_july_kw": 1.04
+     "median_kw": 1.02
     },
     {
      "gate_kw": 3.0,
      "n_total": 58,
-     "median_kw": 1.02,
-     "n_july": 3,
-     "median_july_kw": 1.04
+     "median_kw": 1.02
     },
     {
      "gate_kw": 3.5,
      "n_total": 60,
-     "median_kw": 1.02,
-     "n_july": 3,
-     "median_july_kw": 1.04
+     "median_kw": 1.02
     },
     {
      "gate_kw": 4.0,
      "n_total": 62,
-     "median_kw": 1.025,
-     "n_july": 3,
-     "median_july_kw": 1.04
-    },
-    {
-     "gate_kw": 4.4,
-     "n_total": 67,
-     "median_kw": 1.03,
-     "n_july": 3,
-     "median_july_kw": 1.04
+     "median_kw": 1.025
     },
     {
      "gate_kw": 4.5,
      "n_total": 68,
-     "median_kw": 1.03,
-     "n_july": 4,
-     "median_july_kw": 1.045
+     "median_kw": 1.03
     },
     {
      "gate_kw": 5.0,
      "n_total": 72,
-     "median_kw": 1.03,
-     "n_july": 5,
-     "median_july_kw": 1.05
+     "median_kw": 1.03
+    },
+    {
+     "gate_kw": 5.5,
+     "n_total": 74,
+     "median_kw": 1.03
     },
     {
      "gate_kw": 6.0,
      "n_total": 75,
-     "median_kw": 1.03,
-     "n_july": 5,
-     "median_july_kw": 1.05
+     "median_kw": 1.03
     },
     {
-     "gate_kw": 6.64,
+     "gate_kw": 6.5,
      "n_total": 76,
-     "median_kw": 1.03,
-     "n_july": 5,
-     "median_july_kw": 1.05
+     "median_kw": 1.03
     },
     {
      "gate_kw": 7.0,
      "n_total": 77,
-     "median_kw": 1.03,
-     "n_july": 5,
-     "median_july_kw": 1.05
+     "median_kw": 1.03
     }
    ],
-   "may_boundary_night": {
-    "interval_04:45_kwh": 0.5,
-    "night_max_kw": 2.0,
-    "night_median_kw_if_included": 1.02,
+   "gate_boundary_nights": {
+    "rule": "selected by rule from the nights of the model window, never by hand. at_exact_gate: every night whose 1-5am maximum import power equals the exclusion gate (2.0 kW) exactly; the gate comparison is >=, so each is excluded and a > comparison would admit it. nearest_above_gate: the 3 excluded nights whose 1-5am maximum lies closest above the gate, ordered by that maximum and then by date.",
     "gate_kw": 2.0,
-    "excluded_under_current_gte_gate": true,
+    "nights_in_window": 365,
     "n_nights_at_exact_gate": 1,
-    "may_median_kw_without_this_night": 0.845,
-    "may_median_kw_with_this_night": 0.85
-   },
-   "july_boundary_nights": {
-    "2026-07-09": 4.4,
-    "2025-07-25": null
+    "at_exact_gate": [
+     {
+      "date": "2026-05-03",
+      "night_max_kw": 2.0,
+      "intervals_at_gate": [
+       {
+        "start": "04:45",
+        "kwh": 0.5
+       }
+      ],
+      "night_median_kw_if_included": 1.02,
+      "excluded_under_current_gte_gate": true,
+      "month": "2026-05",
+      "month_quiet_nights_without_this_night": 6,
+      "month_median_kw_without_this_night": 0.845,
+      "month_median_kw_with_this_night": 0.85
+     }
+    ],
+    "nights_shown_above_gate": 3,
+    "nearest_above_gate": [
+     {
+      "date": "2026-02-26",
+      "night_max_kw": 2.06,
+      "above_gate_by_kw": 0.06,
+      "quiet_nights_if_gate_just_above": 49
+     },
+     {
+      "date": "2026-04-08",
+      "night_max_kw": 2.16,
+      "above_gate_by_kw": 0.16,
+      "quiet_nights_if_gate_just_above": 50
+     },
+     {
+      "date": "2026-03-16",
+      "night_max_kw": 2.2,
+      "above_gate_by_kw": 0.2,
+      "quiet_nights_if_gate_just_above": 51
+     }
+    ]
    }
   }
  },
@@ -2843,6 +2854,6 @@
  },
  "notes": {
   "engine": "rates.bill_nem (monthly per-period NEM netting, NBC on positive physical interval net)",
-  "quiet_night_method": "an independently-designed per-night rule (NOT inherited from TECHNICAL.md 3.11, which documents no extraction rule at all, only the phantom key's result values): 1-5am median import power per calendar night, excluding any night whose max 1-5am power >= 2 kW. This per-night rule is NOT the same as TECHNICAL.md 3.5 item 2's existing per-INTERVAL rule (deep_analyses.py: 3-5am window, Consumption <= 0.5 kWh per interval, 25th percentile) -- a per-interval filter can admit a night with a brief high-demand spike as 'quiet' as long as its OTHER intervals stay low, letting spillover contaminate the aggregate; a per-night gate excludes the WHOLE night once any interval in it crosses the threshold, which is the more appropriate shape for isolating an all-night continuous floor. The resulting per-night median/p10/p90 matches the phantom key's own values closely (see night_floor.cross_check_extra_results_json) even though this script is the first committed generator for either rule."
+  "quiet_night_method": "an independently-designed per-night rule (NOT inherited from TECHNICAL.md 3.11, which documents no extraction rule at all, only the phantom key's result values): 1-5am median import power per calendar night, excluding any night whose max 1-5am power >= 2 kW. This per-night rule is NOT the same as TECHNICAL.md 3.5 item 2's existing per-INTERVAL rule (deep_analyses.py: 3-5am window, Consumption <= 0.5 kWh per interval, 25th percentile) -- a per-interval filter can admit a night with a brief high-demand spike as 'quiet' as long as its OTHER intervals stay low, letting spillover contaminate the aggregate; a per-night gate excludes the WHOLE night once any interval in it crosses the threshold, which is the more appropriate shape for isolating an all-night continuous floor. This script is the first committed generator for either rule; the archived phantom figures state no period and are not compared with this run (see night_floor.cross_check_extra_results_json)."
  }
 }

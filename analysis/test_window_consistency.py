@@ -343,13 +343,29 @@ OTHER_WINDOWS = {
     # are not rerun when the model year moves, and each artifact is the source
     # of its own window.
     "dsgsstudy": ("the DSGS backtest's own study period: the meter record it "
-                  "replayed the 2025 event season against. A record of that "
-                  "study, not rerun for a later model year",
-                  "data/dsgs_vpp_backtest.json measured_window.start/end",
+                  "replayed the 2025 event season against, read from the "
+                  "study's dedicated export (usage.dsgs-study.csv) and typed "
+                  "in analysis/dsgs_vpp_backtest.py as STUDY_START/STUDY_END. "
+                  "A record of that study, not rerun for a later model year: "
+                  "the 2025 season ends before the model window starts and "
+                  "no later season's event data is published",
+                  "data/dsgs_vpp_backtest.json measured_window.start/end (the "
+                  "first and last day of the frame the dedicated export "
+                  "yields); the generator's two typed dates must equal it",
                   lambda r: (lambda w: (_parse_date(w["start"]),
                                         _parse_date(w["end"])))(
                       _json(r, "data/dsgs_vpp_backtest.json")
                       ["measured_window"])),
+    "fleet": ("the archived EV fleet record's own period: the day its app "
+              "statistics were captured (the record states its trailing 12 "
+              "months by month name only). A record of that period, not "
+              "recomputed for a later model year and not compared with it",
+              "data/extra_results.json ev_fleet.tesla_app_stats_12mo.source, "
+              "the date after 'captured'",
+              lambda r: (lambda d: (d, d))(_parse_date(re.search(
+                  r"captured (\d{4}-\d\d-\d\d)",
+                  _json(r, "data/extra_results.json")["ev_fleet"]
+                  ["tesla_app_stats_12mo"]["source"]).group(1)))),
     "sample": ("the retired sample-day carbon study's own analysis year "
                "(carbon_timing.py, archived in data/carbon_results.json)",
                "data/carbon_results.json household_inputs.window",
@@ -835,14 +851,29 @@ ARTIFACT_RULES = (
           ("production.trailing_year_window", SERIES(_S, _E), _WIN),
           ("meta.data_sources",
            HAS("(<<start|iso>>..<<end|iso>> daily production)",
-               "(usage.csv, <<export.start|iso>>..<<export.end|iso>>)"),
-           "names the model window and the meter-export span"),
+               "(usage.csv, <<export.start|iso>>..<<export.end|iso>>)",
+               "own study window is <<soil.start|iso>>..<<soil.end|iso>>, not "
+               "the model window"),
+           "names the model window, the meter-export span and, while the "
+           "soiling study is blocked on rainfall, that study's own window"),
           ("production.estimate_basis", HAS("both start <<start|iso>>"),
            "names the first model-window day"),
           ("ev_attribution.caveat",
            HAS("covers <<export.start|iso>>..<<export.end|iso>>"),
            "names the meter-export span"),
-          ("degradation.single_event_soiling_basis", NOT(),
+          ("degradation.single_event_soiling_basis",
+           HAS("after the 2024-08-12 cleaning",
+               "own window, <<soil.start|iso>>..<<soil.end|iso>>",
+               "this model year (<<start|iso>>..<<end|iso>>)"),
+           "the day of the 2024 panel cleaning, and the label that the soiling "
+           "artifact is a record of its own window, not of this model year "
+           "(blocked on rainfall)"),
+          ("degradation.single_event_soiling_source_period.soiling_study_window",
+           SERIES("<<soil.start|iso>>", "<<soil.end|iso>>"),
+           "the soiling study's own window, as its artifact records it"),
+          ("degradation.single_event_soiling_source_period.model_window",
+           SERIES(_S, _E), _WIN),
+          ("degradation.single_event_soiling_source_period.event_date", NOT(),
            "the day of the 2024 panel cleaning"),
           ("temperature_sensitivity.window", SERIES(_S, _E), _WIN))
     + _in("lifetime_payback.json",
@@ -927,8 +958,16 @@ ARTIFACT_RULES = (
            "one night per model-window day"),
           ("window.start", EQ(_S), _WIN),
           ("window.end", EQ(_E), _WIN),
-          ("night_floor.issue_114_investigation.july_boundary_nights", NOT(),
-           "two nights named in an investigation of the July boundary"),
+          ("night_floor.issue_114_investigation.gate_boundary_nights",
+           RANGE(_S, _E),
+           "the nights at and nearest above the quiet-night gate, selected by "
+           "the generator's stated rule from the model window (never typed): "
+           "each must lie inside it. An empty selection prints no date and "
+           "is reported here: re-read the entry then"),
+          ("night_floor.cross_check_extra_results_json.this_run_period",
+           EQ("<<start|iso>>..<<end|iso>>"),
+           "the period of this run's own measurement, stated beside an "
+           "archived record that states none"),
           ("pricing.reconciliation.sign_flip_buckets", NOT(),
            "the months where two pricing methods differ in sign"))
     + _in("report_data.json",
@@ -1025,7 +1064,28 @@ ARTIFACT_RULES = (
            _FETCH),
           ("ev_fleet.vehicles", NOT(), "vehicle purchase dates"),
           ("ev_fleet.tesla_app_stats_12mo.source",
-           NOT("the day the app statistics were captured"), _FETCH))
+           NOT("the day the app statistics were captured"), _FETCH),
+          # The archived fleet record's OWN period (issue #325), restated in
+          # the provenance block beside the model year, never compared with it.
+          ("provenance.keys.ev_fleet.own_period.statement",
+           HAS("captured <<fleet.end|iso>>"),
+           "the archived fleet record's own statement of its period"),
+          ("provenance.keys.ev_fleet.own_period.captured",
+           EQ("<<fleet.end|iso>>"), "the day the archived fleet record was captured"),
+          ("provenance.ev_fleet_detector_comparison.stored_period.statement",
+           HAS("captured <<fleet.end|iso>>"),
+           "the archived fleet record's own statement of its period"),
+          ("provenance.ev_fleet_detector_comparison.stored_period.captured",
+           EQ("<<fleet.end|iso>>"), "the day the archived fleet record was captured"),
+          ("provenance.ev_fleet_detector_comparison.current_period.start",
+           EQ(_S), "the model year the current detector count belongs to"),
+          ("provenance.ev_fleet_detector_comparison.current_period.end",
+           EQ(_E), "the model year the current detector count belongs to"),
+          ("provenance.ev_fleet_detector_comparison.reason",
+           HAS("model year ends <<end|iso>>, after the archived fleet record "
+               "was captured (<<fleet.end|iso>>)"),
+           "why the archived fleet record and the model-year detector are two "
+           "periods: the model year's last day against the record's capture day"))
     + _in("heat_pump_conversion.json",
           ("gas_savings_by_period", BILL, _STMT),
           ("incentives", NOT(), _CITE),
@@ -1050,6 +1110,9 @@ ARTIFACT_RULES = (
     + _in("nbc_bill_reconciliation.json",
           ("dst_days", NOT(), "the daylight-saving days inside the interval "
                               "union, which is wider than the model window"),
+          ("placeholder_final_day_by_export", NOT(),
+           "each staged export's own placeholder final day: the day after "
+           "that export's last measured day, dropped by the shared rule"),
           ("excluded_periods", BILL, _STMT), ("periods", BILL, _STMT),
           ("unbilled_interval_days",
            RANGE("<<union.start|iso>>", "<<union.end|iso>>"),
@@ -1070,6 +1133,9 @@ ARTIFACT_RULES = (
            "this study reads the whole meter export"),
           ("provenance.window_end", EQ("<<export.end|iso>>"),
            "this study reads the whole meter export"),
+          ("provenance.placeholder_final_day_dropped", EQ("<<export.end+1|iso>>"),
+           "the export's placeholder final day: the day after its last "
+           "measured day, dropped by the shared rule"),
           ("provenance.dst_days", NOT(),
            "the daylight-saving days inside the meter export"),
           ("provenance.enphase_consumption_ct",
@@ -1135,6 +1201,9 @@ ARTIFACT_RULES = (
            "source of the meter-export span"),
           ("coverage.interval_end", EQ("<<export.end|iso>>"),
            "source of the meter-export span"),
+          ("coverage.placeholder_final_day_dropped", EQ("<<export.end+1|iso>>"),
+           "the export's placeholder final day: the day after its last "
+           "measured day, dropped by the shared rule"),
           ("coverage.audited", BILL, _STMT), ("coverage.skipped", BILL, _STMT),
           ("dst_days", NOT(), "the daylight-saving days inside the meter export"),
           ("midday_sop_changeover.statement_period", BILL, _STMT),
@@ -1439,6 +1508,12 @@ _SAM = "first hour of an Enphase calendar-year file"
 _RUN = {"window_date_is": "the day a capture or a run happened: the day after "
                           "the window's last day, and a record of that day"}
 
+_DSGS_STUDY = ("types the DSGS backtest's OWN study period (class other, window "
+               "dsgsstudy): the 365 days the study was computed on, read from "
+               "its own dedicated export (usage.dsgs-study.csv), never the "
+               "model window. Must equal the window the artifact records from "
+               "the frame that export yields")
+
 LITERALS = [
     ("all_electric_endgame.py", "gas-bills/sdge_gas_2025-07-30.pdf", _BILLFIX, _B),
     ("all_electric_endgame.py", '"statement_date": "2025-07-30",', _BILLFIX, _B),
@@ -1490,6 +1565,10 @@ LITERALS = [
      "the two dates the bundled rate is looked up on"),
     ("deep_analyses.py", 'idx25=pd.date_range("2025-01-01",', _SAM),
     ("deep_analyses.py", 'idx26=pd.date_range("2026-01-01",', _SAM),
+    ("dsgs_vpp_backtest.py", "STUDY_START = dt.date(<<dsgsstudy.start|args>>)",
+     _DSGS_STUDY),
+    ("dsgs_vpp_backtest.py", "STUDY_END = dt.date(<<dsgsstudy.end|args>>)",
+     _DSGS_STUDY),
     ("dsgs_vpp_backtest.py", "filed 2025-10-16, pages", _CITE),
     ("dsgs_vpp_backtest.py", '["2024-07-10", "2024-09-04", "2024-09-05"],',
      "2024 event days, before the meter record"),
@@ -1525,7 +1604,11 @@ LITERALS = [
      _BILLFIX, _B),
     ("irreducible_bill.py", '_NBC_EVIDENCE_PERIOD = "9/26/25 - 9/30/25"',
      _BILLFIX, _B),
-    ("irreducible_bill.py", "that replaced it 2025-10-01. Each", _TARIFF),
+    ("irreducible_bill.py", 'that replaced it 2025-10-01. " + own),', _TARIFF),
+    ("irreducible_bill.py", "in force from 2025-10-01. No", _TARIFF),
+    ("irreducible_bill.py", 'that it replaced on 2025-10-01)"),', _TARIFF),
+    ("irreducible_bill.py", '"2025-10-01. " + own),', _TARIFF),
+    ("irreducible_bill.py", '"2025-10-01)"),', _TARIFF),
     ("irreducible_bill.py",
      '"sentence_absent_after": "2025-10-01 (statement template', _TARIFF),
     ("irreducible_bill.py", "printed on statements from 2025-10-01 on)", _TARIFF),
@@ -1568,13 +1651,6 @@ LITERALS = [
     ("private_egress.py", '"2026-08-13 incident shape', "the day of an incident"),
     ("private_egress.py", "half of the 2026-08-13 incident",
      "the day of an incident"),
-    ("quiet_night_floor.py", "target = dt.date(2026, 5, 3)", _INWHY, _IN),
-    ("quiet_night_floor.py", 'startswith("2026-05")', _INWHY, _IN),
-    ("quiet_night_floor.py", '"2026-07-09": night_max_1_5am("2026-07-09"),',
-     _INWHY, _IN),
-    ("quiet_night_floor.py", '"2025-07-25": night_max_1_5am("2025-07-25"),',
-     "a night named in an investigation of an earlier model year; it lies "
-     "before the current model window, so the artifact records null for it"),
     ("rates.py", "RATES_EFFECTIVE_DATE = _dt.date(2026, 6, 1)", _TARIFF),
     ("rates_history.py", "holds the 6/1/2026 value", _TARIFF),
     ("rates_history.py", "10/1/25–10/27/25 period", _BILLFIX, _B),
@@ -1585,7 +1661,8 @@ LITERALS = [
     ("report_tokens.py", "checked 2026-10-23; equipment", _FETCH),
     ("reprice_by_vintage.py", "_TOU_WINDOW_CHANGE_DATE = dt.date(2026, 3, 1)",
      "the day the TOU windows changed"),
-    ("reprice_by_vintage.py", "Fee before 2025-10-01, Base Services", _TARIFF),
+    ("reprice_by_vintage.py", "it replaced on 2025-10-01. The figure", _TARIFF),
+    ("reprice_by_vintage.py", "periods, before 2025-10-01, and the Base", _TARIFF),
     ("service_voltage.py", "'2026-07-25; all voltage channels",
      "the day a sensor was deployed"),
     ("soiling_analysis.py", "PRECIP_IN",

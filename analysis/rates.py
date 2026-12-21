@@ -85,9 +85,14 @@ def holidays(years):
     an asymmetric shift -- a SUNDAY holiday is also observed the following Monday;
     a SATURDAY holiday does not shift. Only the four fixed-date holidays can fall
     on a weekend, so the rule is applied to those. This is DOCUMENTATION-SOURCED,
-    not yet bill-confirmed: no holiday in the audited statement corpus falls on a
-    weekend, and the documented rule changes no date inside any current analysis
-    window -- the first date it adds is 2027-07-05 (July 4, 2027 is a Sunday).
+    not yet bill-confirmed. A weekend holiday that falls inside an audited
+    billing period is scored by tou_audit.weekend_shift_evidence() and recorded
+    in data/tou_audit_summary.json (weekend_holiday_shift_evidence): read the
+    outcome there, not here. A Saturday holiday (the rule: no shift) can be
+    audited without the rule adding any date; an outcome of "indeterminate"
+    leaves the rule documentation-sourced. The documented rule changes no date
+    inside any current analysis window -- the first date it adds is 2027-07-05
+    (July 4, 2027 is a Sunday).
     Encoding it now keeps this calendar aligned with the operational layers that
     already carry the observed dates (PVOutput's tariff Public Holidays list and
     the observatory holidays table, both seeded 2026-07-29); leaving it out would

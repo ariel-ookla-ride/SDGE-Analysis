@@ -20,6 +20,7 @@ import re
 import tempfile
 
 import pdfplumber
+import interval_export as IE
 import rates as R
 
 NUM = r'[-−]?[\d,]+(?:\.\d+)?'
@@ -61,19 +62,22 @@ def parse_export(raw):
 
 
 def drop_trailing_placeholder(export):
-    """(export without a placeholder final day, days dropped: 0 or 1).
+    """(export without a placeholder final day, the day dropped or None).
 
     A Green Button export's final day can be a placeholder: a full set of
     intervals, every one zero in all three channels, for a day the utility had
     not posted when the file was pulled. It measures nothing, and a later
     export holds that day's real readings, so it is dropped before the exports
-    are compared, by the same rule tou_audit.py applies to its coverage. Only
-    the FINAL day, and only when every interval is zero: every other interval
-    still has to agree exactly across exports."""
-    last = max(key[0] for key in export)
-    if all(not any(values) for key, values in export.items() if key[0] == last):
-        return {key: v for key, v in export.items() if key[0] != last}, 1
-    return export, 0
+    are compared. The rule is interval_export.placeholder_final_day, the one
+    tou_audit.py and service_headroom.py also use: only the FINAL day, only
+    with its full set of intervals, only when every channel is zero. Every
+    other interval still has to agree exactly across exports."""
+    day = IE.placeholder_final_day(
+        (key[0], key[1].hour + key[1].minute / 60, values)
+        for key, values in export.items())
+    if day is None:
+        return export, None
+    return {key: v for key, v in export.items() if key[0] != day}, day
 
 
 def merge_exports(exports):
@@ -242,7 +246,11 @@ def main(root=None):
     check_bill_table(periods, table_raw)
     result = reconcile(series, periods)
     result.update(sources=sources, overlap_rows_by_export=overlap,
-                  placeholder_final_days_dropped_by_export=placeholders,
+                  placeholder_final_days_dropped_by_export=[
+                      0 if day is None else 1 for day in placeholders],
+                  placeholder_final_day_by_export=[
+                      None if day is None else day.isoformat() for day in placeholders],
+                  placeholder_rule=IE.RULE,
                   method={'nbc_model_basis': 'Sum max(Consumption - Generation, 0) within each exported fifteen-minute interval.',
                           'bill_quantity': 'Printed Non Bypassable Charges Usage, checked against summed Wildfire Fund Charge kWh. The legacy bill table gross_kwh field denotes this printed quantity, not raw Consumption.',
                           'coverage': 'Inclusive printed service dates; exact local-time multiplicities and repeated DST occurrences retained; exact overlap agreement required.',

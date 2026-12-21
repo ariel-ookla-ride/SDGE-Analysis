@@ -266,15 +266,34 @@ def case_committed_json_digest_matches_the_committed_csv():
     CI, the one place a staleness regression would actually need to be caught."""
     result = json.loads(NG.RESULTS_JSON.read_text())
     label = result["nem2"]["label"]
-    assert "separate" in label and "same window" not in label
+    # The label names BOTH windows by their dates, whether or not they are the
+    # same days, and never lets the modeled total read as the audited bills:
+    # the two differ in rate vintage and method even over identical days.
+    assert "not an identity with that audit" in label and "same window" not in label, label
     from datetime import datetime
     audit_dates = re.findall(r"\d{1,2}/\d{1,2}/\d{2}",
                              result["actual_billed_anchor"]["window"])
-    dates = [result["window"]["start"][:10], result["window"]["end"][:10],
-             datetime.strptime(audit_dates[0], "%m/%d/%y").date().isoformat(),
-             datetime.strptime(audit_dates[-1], "%m/%d/%y").date().isoformat()]
-    assert all(date in label for date in dates), (
-        "NEM2 label must name the distinct modeled and bill-audit windows")
+    model = (result["window"]["start"][:10], result["window"]["end"][:10])
+    audit = (datetime.strptime(audit_dates[0], "%m/%d/%y").date().isoformat(),
+             datetime.strptime(audit_dates[-1], "%m/%d/%y").date().isoformat())
+    assert f"bill-audit window, {audit[0]} through {audit[1]}" in label, label
+    assert f"this model uses {model[0]} through {model[1]}" in label, label
+    # A summary whose periods span OTHER days must come back as those days: the
+    # audit phrase is read from the file, not from the model window.
+    import tempfile
+    real_summary = NG.BILL_SUMMARY_CSV
+    with tempfile.TemporaryDirectory() as td:
+        fake = pathlib.Path(td) / "electric_bill_summary.csv"
+        fake.write_text("period,days\n6/27/31 - 7/28/31,32\n7/29/31 - 6/26/32,334\n")
+        NG.BILL_SUMMARY_CSV = fake
+        try:
+            phrase = NG._audit_window_phrase()
+            NG.BILL_SUMMARY_CSV = pathlib.Path(td) / "absent.csv"
+            absent = NG._audit_window_phrase()
+        finally:
+            NG.BILL_SUMMARY_CSV = real_summary
+    assert phrase == "2031-06-27 through 2032-06-26", phrase
+    assert absent == "not present in this checkout", absent
     stored = result["rate_table_provenance"]["sha256"]
     actual = hashlib.sha256(NG.RATE_CSV.read_bytes()).hexdigest()
     assert stored == actual, (
@@ -397,15 +416,30 @@ def case_dropping_the_generation_component_moves_the_bill_by_exactly_that_credit
 @case
 def case_range_carries_its_single_source_and_a_pre_settlement_label():
     """Issue #321 finding 3, on the committed artifact (no archive needed).
-    By hand from the two published ends: 2458.39 - 2106.33 = 352.06. The
+    Both ends are re-derived here from the artifact's own inputs and from a
+    separate committed artifact: each end is an NBT annual bill (the primary
+    one, and the one without the Generation component) minus the modeled
+    NEM 2.0 bill, which data/behavior_rebuild.json publishes independently as
+    baseline.model_bill. The width is the high end minus the low end. The
     artifact must state that width, attribute it to the one Generation-
     component assumption, publish that component's export credit as the same
     amount, and say that settlement is not modeled."""
     result = json.loads(NG.RESULTS_JSON.read_text())
     band = result["grandfathering_value_range_usd_per_yr"]
-    assert (band["low"], band["high"]) == (2106.33, 2458.39), band
-    assert band["range_width_usd_per_yr"] == 352.06, band
-    assert abs(band["generation_component_export_credit_usd_per_yr"] - 352.06) <= 0.01, band
+    nem2_bill = json.loads((NG.RESULTS_JSON.parent / "behavior_rebuild.json").read_text()
+                           )["baseline"]["model_bill"]
+    primary = {v["annual_bill_usd"] for v in result["nbt_counterfactual"].values()
+               if isinstance(v, dict) and "annual_bill_usd" in v}
+    without_gen = {v["annual_bill_usd"] for v in
+                   result["generation_component_sensitivity"]["alternative_bills"].values()}
+    assert len(primary) == 1 and len(without_gen) == 1, (primary, without_gen)
+    low = round(primary.pop() - nem2_bill, 2)
+    high = round(without_gen.pop() - nem2_bill, 2)
+    width = round(high - low, 2)
+    assert width > 0
+    assert (band["low"], band["high"]) == (low, high), (band, low, high)
+    assert band["range_width_usd_per_yr"] == width, (band, width)
+    assert abs(band["generation_component_export_credit_usd_per_yr"] - width) <= 0.01, band
     assert band["range_sources_count"] == 1, band
     assert "Generation component" in band["range_source"], band
     assert band["settlement_modeled"] is False, band
@@ -434,8 +468,9 @@ def case_range_carries_its_single_source_and_a_pre_settlement_label():
     # the vintage band adds nothing: both ends equal the range's low end
     vb = result["vintage_band_usd_per_yr"]
     assert vb["low"] == vb["high"] == band["low"], vb
-    return ("the $2,106.33-$2,458.39 range states its $352.06 width, its single "
-            "source (the Generation-component assumption) and a pre-settlement label")
+    return (f"the ${low:,.2f}-${high:,.2f} range, re-derived from the two NBT bills and "
+            f"behavior_rebuild.json's ${nem2_bill:,.2f}, states its ${width:,.2f} width, its "
+            "single source (the Generation-component assumption) and a pre-settlement label")
 
 # ---------------------------------------------------------------------------
 # (e) battery-marginal reconciliation vs extended_findings.py's nbt_2039

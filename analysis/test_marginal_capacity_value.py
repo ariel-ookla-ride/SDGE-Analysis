@@ -453,7 +453,21 @@ def case_the_committed_artifact_is_internally_consistent():
     assert abs(per["bill_before_usd"] - per["bill_after_usd"] - per["bill_delta_usd_yr"]) < 0.011
     assert abs(per["bill_delta_usd_yr"] / per["added_production_kwh"] * 100
                - per["value_per_added_kwh_cents"]) < 0.01
-    assert abs(sum(per["monthly_delta_usd"].values()) - per["bill_delta_usd_yr"]) < 0.02
+    # ROUNDING BOUND, not a tolerance chosen to pass. The generator rounds each
+    # month's delta to the cent on its own (round(base - after, 2) per month)
+    # and rounds the annual delta once, so the sum of the months can differ
+    # from the annual figure by at most half a cent per rounded term: one per
+    # month bucket plus one for the annual figure. The window touches 13
+    # calendar months when it starts mid-month, giving a 7-cent bound; a fixed
+    # 2-cent bound is below what 13 independent roundings can produce.
+    months = per["monthly_delta_usd"]
+    first = (int(doc["window"]["start"][:4]), int(doc["window"]["start"][5:7]))
+    last = (int(doc["window"]["end"][:4]), int(doc["window"]["end"][5:7]))
+    assert len(months) == (last[0] - first[0]) * 12 + last[1] - first[1] + 1, (
+        len(months), "month buckets for the window", doc["window"])
+    rounding_bound = 0.005 * (len(months) + 1)
+    assert abs(sum(months.values()) - per["bill_delta_usd_yr"]) <= rounding_bound + 1e-9, (
+        sum(months.values()), per["bill_delta_usd_yr"], rounding_bound)
     dec = per["settlement_decomposition"]
     assert abs(dec["total_usd"] - per["bill_delta_usd_yr"]) < 0.011
     assert dec["reconciles_to_engine_delta_within_usd"] <= M.DECOMPOSITION_TOLERANCE_USD

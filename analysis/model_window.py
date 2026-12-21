@@ -50,6 +50,17 @@ SPAN_WITH_DAYS = f"{SPAN} ({DAYS} days)"
 # "<start>..<end>", the compact form other artifact strings print.
 SPAN_COMPACT = f"{START_ISO}..{END_ISO}"
 
+# ---- derived: the gas meter's daily reads for the window -------------------
+# The gas Green Button export holds one read per row, stamped the morning the
+# read is taken (its header prints the read time, 07:59): the read stamped day
+# D is the gas used over the 24 hours ending that morning, which is the
+# consumption of day D-1. The window's own reads are therefore the ones
+# stamped the day after START through the day after END. Every script that
+# slices the gas export uses these two dates; the convention is checked
+# against the billed therms in analysis/test_heat_pump_conversion.py.
+GAS_READ_FIRST = START + dt.timedelta(days=1)
+GAS_READ_LAST = END_EXCLUSIVE
+
 INTERVALS_PER_DAY = 96
 FALL_BACK_INTERVALS = 100      # the 25-hour day
 SPRING_FORWARD_INTERVALS = 92  # the 23-hour day

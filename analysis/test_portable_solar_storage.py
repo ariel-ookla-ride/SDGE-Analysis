@@ -939,6 +939,19 @@ def decision_fixture():
     return json.loads((pathlib.Path(__file__).resolve().parents[1] / 'data/portable_solar_storage.json').read_text())
 
 
+def study_months(study):
+    """The calendar months the study's own window touches, first to last, as
+    YYYY-MM keys: derived from provenance.window_start/window_end, so no case
+    types a month of a particular model year."""
+    first, last = study['provenance']['window_start'][:7], study['provenance']['window_end'][:7]
+    y, m = int(first[:4]), int(first[5:])
+    out = []
+    while f'{y:04d}-{m:02d}' <= last:
+        out.append(f'{y:04d}-{m:02d}')
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
 @case
 def case_decision_support_preserves_sources_and_reconciles_months():
     m = model()
@@ -953,9 +966,10 @@ def case_decision_support_preserves_sources_and_reconciles_months():
     pv = out['common_options'][0]
     assert pv['family'] == 'pv_0.8kw' and pv['battery_capacity_kwh'] == 0
     assert len(out['operating_cases']) == 5
+    months = study_months(study)
+    assert len(months) == 13, months      # a window that starts mid-month touches 13
     for row in out['operating_cases']:
-        assert len(row['monthly_savings_usd']) == 13
-        assert '2025-07' in row['monthly_savings_usd'] and '2026-07' in row['monthly_savings_usd']
+        assert list(row['monthly_savings_usd']) == months, (list(row['monthly_savings_usd']), months)
         assert abs(sum(row['monthly_savings_usd'].values()) - row['annual_savings_usd']) < 2e-5
         assert abs(sum(s['annual_savings_usd'] for s in row['seasons'].values()) - row['annual_savings_usd']) < 2e-5
     assert len(out['purchase_increments']) == 12
@@ -995,7 +1009,12 @@ def case_decision_support_candidate_catalog_and_matched_increments():
     panels = [r for r in out['purchase_increments'] if r['kind'] == 'panels_after_portable']
     assert len(panels) == 4
     assert panels[0]['before'] == 'battery_power_0.8kw'
-    assert abs(panels[0]['annual_savings_usd'] - 455.811821) < 2e-5
+    # the increment is the difference of two scenario rows the study already
+    # holds: the combined case less the portable-battery case it starts from
+    by_id = {r['id']: r for r in decision_fixture()['scenarios']}
+    want = by_id[panels[0]['after']]['annual_savings_usd'] - by_id['battery_power_0.8kw']['annual_savings_usd']
+    assert panels[0]['after'] == 'combined_0.8kw_credited' and want > 0, (panels[0], want)
+    assert abs(panels[0]['annual_savings_usd'] - want) < 2e-5, (panels[0]['annual_savings_usd'], want)
 
 
 @case
@@ -1003,22 +1022,23 @@ def case_decision_support_fails_closed_on_bad_sources_and_controls():
     m = model()
     assert hasattr(m, 'build_decision_support'), 'decision support builder is missing'
     source = decision_fixture()
+    first_month = study_months(source)[0]
     mutations = [
         lambda s: s['baseline']['unchanged_behavior'].__setitem__('total_usd', float('nan')),
         lambda s: s['baseline']['unchanged_behavior']['components'].__setitem__('fixed_usd', float('inf')),
-        lambda s: s['baseline']['unchanged_behavior']['monthly']['2025-07']['components'].__setitem__('fixed_usd', float('-inf')),
-        lambda s: s['baseline']['unchanged_behavior']['monthly']['2025-07'].__setitem__('total_usd', 123),
+        lambda s: s['baseline']['unchanged_behavior']['monthly'][first_month]['components'].__setitem__('fixed_usd', float('-inf')),
+        lambda s: s['baseline']['unchanged_behavior']['monthly'][first_month].__setitem__('total_usd', 123),
         lambda s: s['baseline'].__setitem__('free_behavior_saving_usd', float('nan')),
         lambda s: s['scenarios'].append(copy.deepcopy(s['scenarios'][0])),
         lambda s: s['scenarios'].pop(next(i for i,r in enumerate(s['scenarios']) if r['id'] == 'battery_power_0.8kw')),
         lambda s: s['scenarios'][0]['physical'].__setitem__('imports_kwh', float('nan')),
         lambda s: s['scenarios'][0]['bill']['components'].__setitem__('fixed_usd', 123),
-        lambda s: next(r for r in s['scenarios'] if r['id']=='combined_0.8kw_credited')['bill']['monthly'].pop('2025-07'),
+        lambda s: next(r for r in s['scenarios'] if r['id']=='combined_0.8kw_credited')['bill']['monthly'].pop(first_month),
         lambda s: next(r for r in s['scenarios'] if r['id']=='combined_0.8kw_credited')['batteries'][0].__setitem__('reserve', .3),
         lambda s: s['marginal_comparisons'].append(copy.deepcopy(s['marginal_comparisons'][0])),
         lambda s: next(r for r in s['scenarios'] if r['id']=='large_12.288kwh_7.2kw')['batteries'][0].__setitem__('charge_kw', 2),
         lambda s: s['financial_sensitivities']['tariff_spread_rebills'][0].__setitem__('spread_factor', float('nan')),
-        lambda s: next(r for r in s['scenarios'] if r['id']=='battery_power_0.8kw')['bill']['monthly']['2025-07']['battery'].__setitem__('served_kwh', 999),
+        lambda s: next(r for r in s['scenarios'] if r['id']=='battery_power_0.8kw')['bill']['monthly'][first_month]['battery'].__setitem__('served_kwh', 999),
     ]
     for mutate in mutations:
         bad = copy.deepcopy(source); mutate(bad)

@@ -66,8 +66,14 @@ through, never recomputed here) or `calculated` (rebuilt each run), and carries
 two calculated comparisons that show what the archived values are measured
 against today:
   * `ev_fleet_detector_comparison` -- the detector session count and wall kWh
-    the archived fleet cross-check was recorded against, beside the current
-    data/behavior_rebuild.json detection figures, with the difference.
+    the archived fleet cross-check was recorded against, and the current
+    data/behavior_rebuild.json detection figures, each with its own period.
+    A difference, a match flag and a current-detector ratio are computed ONLY
+    when the two can be one period (issue #325): a model year that ends after
+    the day the archived record was captured holds days that record cannot
+    hold, so the two counts are two periods and are stated separately, with no
+    agreement computed or implied. A record or a detector artifact that does
+    not state its period is treated the same way: nothing is compared.
   * `trueup_arithmetic_check` -- whether the three archived ledger amounts
     satisfy charges - credits = net. That is arithmetic on three stored
     numbers; no committed bill artifact carries the ledger lines, so it is not
@@ -100,10 +106,12 @@ Run from the repo root:  ./.venv/bin/python analysis/extra_results.py
 Writes data/extra_results.json atomically: a partial or failed run changes
 nothing.
 """
+import datetime as dt
 import hashlib
 import json
 import os
 import pathlib
+import re
 
 
 def _repo_root():
@@ -275,12 +283,70 @@ def _current_detector():
         det = doc["detection"]
         if isinstance(det, dict) and det.get("not_applicable") is True:
             return None
-        return {"sessions": int(det["sessions"]), "wall_kwh": float(det["ev_kwh_total"])}
+        return {"sessions": int(det["sessions"]), "wall_kwh": float(det["ev_kwh_total"]),
+                "window": _detector_window(doc)}
     except (KeyError, TypeError, ValueError) as exc:
         raise SystemExit(
             f"extra_results.py: {path} has no usable detection.sessions / "
             f"detection.ev_kwh_total ({exc!r}); regenerate it with "
             "behavior_rebuild.py before this script.")
+
+
+def _detector_window(doc):
+    """The model window behavior_rebuild.json states for its detection block,
+    as {"start", "end"} ISO dates, or None when the artifact states none."""
+    win = doc.get("window")
+    try:
+        # behavior_rebuild.json prints the first and the last interval as
+        # "YYYY-MM-DD HH:MM:SS"; the first ten characters are the local day.
+        start = dt.date.fromisoformat(str(win["start"])[:10])
+        end = dt.date.fromisoformat(str(win["end"])[:10])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {"start": start.isoformat(), "end": end.isoformat()}
+
+
+RECORD_PERIOD_FIELD = "ev_fleet.tesla_app_stats_12mo.source"
+_CAPTURED = re.compile(r"captured (\d{4}-\d\d-\d\d)")
+
+
+def archived_fleet_period(ev_fleet):
+    """The archived fleet record's OWN period, read out of the record: the
+    sentence that states its trailing 12 months and the day it was captured.
+    Never typed here. `captured` is None when the record states no capture
+    day, and then no comparison with a current detector is made."""
+    try:
+        text = ev_fleet["tesla_app_stats_12mo"]["source"]
+    except (KeyError, TypeError):
+        text = None
+    captured = None
+    if isinstance(text, str):
+        m = _CAPTURED.search(text)
+        if m:
+            try:
+                captured = dt.date.fromisoformat(m.group(1)).isoformat()
+            except ValueError:
+                captured = None
+    return {"stated_in": RECORD_PERIOD_FIELD,
+            "statement": text if isinstance(text, str) else None,
+            "captured": captured}
+
+
+PERIOD_RULE = (
+    "the archived fleet record and the current detector are compared only when "
+    "both state a period and the detector's model year ends on or before the "
+    "day the record was captured. A model year that ends later holds days the "
+    "record cannot hold: the two are then two periods, stated separately, and "
+    "no difference, match or current-detector ratio is computed.")
+
+
+def period_relation(record_period, window):
+    """'comparable', 'different_periods' or 'period_not_established'."""
+    if not record_period.get("captured") or not window:
+        return "period_not_established"
+    if dt.date.fromisoformat(window["end"]) > dt.date.fromisoformat(record_period["captured"]):
+        return "different_periods"
+    return "comparable"
 
 
 def _stored_detector(ev_fleet):
@@ -302,7 +368,12 @@ def wall_to_battery_gap(crosscheck, stored, current):
     figures: (wall kWh - app battery-side home kWh) / wall kWh. The formula is
     inferred, not recorded, so the result says whether it reproduces the
     archived value from the stored figures; the current-detector value means
-    something only when it does."""
+    something only when it does.
+
+    `current` is None when the current detector is another period (or its
+    period is not established): the app's battery-side kWh belongs to the
+    archived record's period, so a ratio of the current wall kWh to it would
+    mix two periods. Only the stored-figure restatement is then returned."""
     try:
         battery = float(crosscheck["tesla_home_battery_kwh"])
         archived = float(crosscheck["implied_charging_loss"])
@@ -311,7 +382,7 @@ def wall_to_battery_gap(crosscheck, stored, current):
             "extra_results.py: the archived ev_fleet.crosscheck no longer holds "
             f"tesla_home_battery_kwh / implied_charging_loss ({exc!r}).")
     zero = [name for name, det in (("stored", stored), ("current", current))
-            if det["wall_kwh"] == 0]
+            if det is not None and det["wall_kwh"] == 0]
     if zero:
         return {
             "status": "unavailable",
@@ -322,23 +393,34 @@ def wall_to_battery_gap(crosscheck, stored, current):
             "archived_implied_charging_loss": archived,
         }
     from_stored = round((stored["wall_kwh"] - battery) / stored["wall_kwh"], 3)
-    from_current = round((current["wall_kwh"] - battery) / current["wall_kwh"], 3)
-    return {
+    out = {
         "status": "available",
         "formula": "(detector wall kWh - tesla_home_battery_kwh) / detector wall kWh",
         "archived_implied_charging_loss": archived,
         "from_stored_detector": from_stored,
-        "from_current_detector": from_current,
-        "formula_reproduces_archived_value": from_stored == archived,
     }
+    if current is not None:
+        out["from_current_detector"] = round(
+            (current["wall_kwh"] - battery) / current["wall_kwh"], 3)
+    out["formula_reproduces_archived_value"] = from_stored == archived
+    return out
 
 
-def detector_comparison(stored, current, crosscheck):
-    """stored vs current detector figures and their difference (current minus
-    stored). A CALCULATED field: it changes when behavior_rebuild.json does,
-    while the archived record it describes does not."""
+def detector_comparison(stored, current, crosscheck, record_period=None):
+    """The archived record's detector figures and the current detector's, each
+    with its own period. A CALCULATED field: it changes when
+    behavior_rebuild.json does, while the archived record it describes does not.
+
+    The difference (current minus stored), the match flag and the
+    current-detector ratio exist only under status "available" /
+    "unavailable", which need period_relation() == "comparable". Under
+    "different_periods" and "period_not_established" the two sets of figures
+    are stated side by side and nothing is computed between them: a count for
+    one year set against a count for another is not a cross-check."""
     stored_source = ("data/extra_results.json ev_fleet.crosscheck."
                      "sessions_app_vs_detector[1] and detector_wall_kwh")
+    record_period = record_period or {"stated_in": RECORD_PERIOD_FIELD,
+                                      "statement": None, "captured": None}
     if current is None:
         # A household with no EV: there is no current detector to compare with.
         return {
@@ -349,10 +431,53 @@ def detector_comparison(stored, current, crosscheck):
                        "there are no current detector figures"),
             "stored": stored,
             "stored_source": stored_source,
+            "stored_period": record_period,
         }
-    d_sessions = current["sessions"] - stored["sessions"]
-    d_kwh = round(current["wall_kwh"] - stored["wall_kwh"], 1)
-    gap = wall_to_battery_gap(crosscheck, stored, current)
+    window = current.get("window")
+    figures = {k: v for k, v in current.items() if k != "window"}
+    current_source = ("behavior_rebuild.json detection.sessions and "
+                      "detection.ev_kwh_total; the copy read is recorded "
+                      "in provenance.upstream_artifacts")
+    relation = period_relation(record_period, window)
+    if relation != "comparable":
+        if relation == "different_periods":
+            reason = (
+                f"the current detector's model year ends {window['end']}, after the "
+                f"archived fleet record was captured ({record_period['captured']}), so "
+                "it holds days that record cannot hold. The two are two periods: "
+                "each count is stated for its own period, and no difference, match "
+                "or current-detector ratio is computed between them")
+        else:
+            missing = [what for what, have in (
+                ("the archived record states no capture day (" + RECORD_PERIOD_FIELD + ")",
+                 record_period.get("captured")),
+                ("behavior_rebuild.json states no window", window)) if not have]
+            reason = ("; ".join(missing) + ", so the two sets of figures cannot be "
+                      "shown to be one period. Each is stated separately, and no "
+                      "difference, match or current-detector ratio is computed")
+        return {
+            "kind": "calculated",
+            "status": relation,
+            "reason": reason,
+            "period_rule": PERIOD_RULE,
+            "stored": stored,
+            "stored_source": stored_source,
+            "stored_period": record_period,
+            "current": figures,
+            "current_source": current_source,
+            "current_period": window,
+            "wall_to_battery_gap": wall_to_battery_gap(crosscheck, stored, None),
+            "note": ("every ratio in ev_fleet.crosscheck (the charging loss, the "
+                     "peak shares, the session counts set against the app, the "
+                     "verdict) was derived from the stored figures for the "
+                     "archived record's own period and stays as archived; it is "
+                     "not a statement about the current model year. "
+                     "wall_to_battery_gap restates the charging loss from the "
+                     "stored figures only"),
+        }
+    d_sessions = figures["sessions"] - stored["sessions"]
+    d_kwh = round(figures["wall_kwh"] - stored["wall_kwh"], 1)
+    gap = wall_to_battery_gap(crosscheck, stored, figures)
     out = {
         "kind": "calculated",
         "status": gap["status"],
@@ -360,12 +485,13 @@ def detector_comparison(stored, current, crosscheck):
     if gap["status"] != "available":
         out["reason"] = gap["reason"]
     out.update({
+        "period_rule": PERIOD_RULE,
         "stored": stored,
         "stored_source": stored_source,
-        "current": current,
-        "current_source": ("behavior_rebuild.json detection.sessions and "
-                           "detection.ev_kwh_total; the copy read is recorded "
-                           "in provenance.upstream_artifacts"),
+        "stored_period": record_period,
+        "current": figures,
+        "current_source": current_source,
+        "current_period": window,
         "difference_current_minus_stored": {"sessions": d_sessions, "wall_kwh": d_kwh},
         "archived_record_matches_current_detector": d_sessions == 0 and d_kwh == 0,
         "wall_to_battery_gap": gap,
@@ -406,6 +532,8 @@ def build_provenance(existing, escalation_key="escalation"):
         if key in FROZEN_KEYS:
             keys[key] = {"kind": "archived_record", "statement": ARCHIVED_STATEMENT}
     keys["ev_fleet"]["recorded_against_detector"] = stored
+    record_period = archived_fleet_period(existing["ev_fleet"])
+    keys["ev_fleet"]["own_period"] = record_period
     keys[escalation_key] = {
         "kind": "calculated",
         "statement": ("recomputed each run by analysis/extra_results.py "
@@ -422,7 +550,8 @@ def build_provenance(existing, escalation_key="escalation"):
         "statement": "rebuilt each run by analysis/extra_results.py build_provenance()",
     }
     comparison = detector_comparison(
-        stored, _current_detector(), existing["ev_fleet"]["crosscheck"])
+        stored, _current_detector(), existing["ev_fleet"]["crosscheck"],
+        record_period)
     return {
         "keys": keys,
         "upstream_artifacts": {

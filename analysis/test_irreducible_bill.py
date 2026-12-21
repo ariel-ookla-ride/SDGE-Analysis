@@ -384,9 +384,13 @@ def case_floor_is_internally_consistent():
         100.0 * floor["combined_usd_historical"] / floor["total_current_charges_usd"], 2)
     assert _close(floor["combined_pct_of_total_historical"], expected_combined_pct, eps=0.01), \
         (floor["combined_pct_of_total_historical"], expected_combined_pct)
-    assert floor["window_period_count"] == 13, \
-        f"expected 13 periods in the window (12 statements, one splitting into " \
-        f"two), got {floor['window_period_count']}"
+    # The period count comes from the bill CSV, not from a typed number: every
+    # period of every statement in the fixed audit, however a statement splits.
+    bill_rows = _audit_bill_rows()
+    assert len({r["statement_date"] for r in bill_rows}) == len(irr.SUMMARY_STATEMENTS_ELEC) == 12
+    assert floor["window_period_count"] == len(bill_rows), \
+        f"the audit's statements carry {len(bill_rows)} periods in " \
+        f"data/bill_periods_electric.csv, the floor counted {floor['window_period_count']}"
     assert (len(floor["periods_on_monthly_service_fee"])
            + len(floor["periods_on_base_services_charge"])
            == floor["window_period_count"])
@@ -606,34 +610,97 @@ def case_baseline_floor_matches_current_rate_split():
            f"current-rate ${bill}/yr baseline bill -- same vintage throughout")
 
 
+def _audit_bill_rows():
+    """The fixed bill audit's rows, read from data/bill_periods_electric.csv
+    (parse_bills.py's own artifact): an independent source for how many
+    periods the audit holds and which fixed charge each one billed. The
+    generator's floor sums fixed_charge_usd by fixed_charge_kind and reads
+    neither of the two columns used here."""
+    window = set(irr.SUMMARY_STATEMENTS_ELEC)
+    with irr.PERIODS_CSV.open(newline="") as fh:
+        return [r for r in csv.DictReader(fh) if r["statement_date"] in window]
+
+
+def _mixed_audit_rows(real_rows, n_fee=4, fee_usd=16.00):
+    """A SYNTHETIC audit that holds both fixed-charge kinds: the real audit's
+    classified periods with the first `n_fee` re-billed the flat Monthly
+    Service Fee. Each changed period keeps its four-bucket identity: the
+    dollars moved out of fixed_charge_usd go into netted_energy_usd, so
+    current_charges_usd is unchanged."""
+    window = set(irr.SUMMARY_STATEMENTS_ELEC)
+    rows = [dict(r) for r in real_rows if r["statement_date"] in window]
+    rows.sort(key=lambda r: (r["statement_date"], r["period"]))
+    for r in rows[:n_fee]:
+        moved = round(r["fixed_charge_usd"] - fee_usd, 2)
+        r["fixed_charge_usd"] = fee_usd
+        r["fixed_charge_kind"] = "monthly_service_fee"
+        r["netted_energy_usd"] = round(r["netted_energy_usd"] + moved, 2)
+    return rows
+
+
 @case
 def case_baseline_floor_differs_from_historical_split():
-    """The whole point of Finding 1: baseline_floor's current-rate split
-    must NOT equal twelve_month_floor's historical 12-month split -- if it
-    did, either the fix is a no-op or the two vintages coincidentally
-    matched, and either way the vintage-mixing bug this fix targets (the
-    $4,904 current-rate total was being compared against the $264.10/$479.76
-    historical split in the same paragraph) would not be caught by this
-    test. On this corpus they differ because 4 of the historical window's
-    13 periods billed the pre-2025-10-01 flat Monthly Service Fee rather
-    than today's per-day BSC, and the historical NBC total reflects
-    whatever gross kWh was actually imported that year, not today's rate
-    applied to compute_package_gross_imports()'s baseline figure."""
+    """The whole point of Finding 1: baseline_floor is priced at the CURRENT
+    rate vintage and twelve_month_floor is what the audit's periods actually
+    billed; a baseline that copied the historical split would hide the
+    vintage-mixing bug this targets.
+
+    WHERE THE DIFFERENCE IS PROVED. The two FIXED sums differ only when the
+    audit holds a period billed something other than today's per-day charge.
+    That is proved on a synthetic audit: the real audit's periods with the
+    first four re-billed the flat $16.00 Monthly Service Fee (build_floor's
+    real code path, both kinds present). On the real audit the bill CSV says
+    which case holds. Where every audit period billed the Base Services
+    Charge and the audit spans 365 days, the two fixed sums are the SAME
+    dollars by arithmetic (days x the per-day rate), and this case asserts
+    that equality from the CSV instead of demanding a difference the data
+    cannot have. The NON-BYPASSABLE sums must differ in every case: one is
+    billed history, the other the modeled current-rate year."""
     _require_corpus()
     result = irr.build()
     bf = result["baseline_floor"]
     floor = result["twelve_month_floor"]
-    assert not _close(bf["strictly_irreducible_usd"],
-                      floor["strictly_irreducible_usd"], eps=0.01), \
-        (bf["strictly_irreducible_usd"], floor["strictly_irreducible_usd"])
+
+    # ---- synthetic audit with both kinds: the fixed sums differ ----
+    mixed = irr.build_floor(_mixed_audit_rows(result["periods"]))
+    assert len(mixed["periods_on_monthly_service_fee"]) == 4, mixed
+    assert mixed["strictly_irreducible_monthly_service_fee_usd"] == 64.00, mixed
+    assert not _close(mixed["strictly_irreducible_usd"], bf["strictly_irreducible_usd"], eps=0.01), (
+        "an audit with four $16.00 flat-fee periods must not sum to the current-rate "
+        "baseline's fixed charge", mixed["strictly_irreducible_usd"], bf["strictly_irreducible_usd"])
+    assert mixed["total_current_charges_usd"] == floor["total_current_charges_usd"]
+
+    # ---- the real audit: read which case holds from the bill CSV ----
+    bill_rows = _audit_bill_rows()
+    fee_rows = [r for r in bill_rows if r["monthly_service_fee"].strip()]
+    audit_days = sum(int(r["days"]) for r in bill_rows)
+    billed_fixed = round(sum(float(r["fixed_charge_total"]) for r in bill_rows), 2)
+    assert _close(floor["strictly_irreducible_usd"], billed_fixed, eps=0.005)
+    if fee_rows:
+        assert not _close(bf["strictly_irreducible_usd"],
+                          floor["strictly_irreducible_usd"], eps=0.01), \
+            (bf["strictly_irreducible_usd"], floor["strictly_irreducible_usd"])
+        fixed = "differs from"
+    else:
+        import rates as _R
+        by_rate = round(audit_days * _R.BSC, 2)
+        # per-period cent rounding on the statements can move the billed sum a
+        # cent per period from days x rate; the baseline is days x rate exactly
+        assert abs(billed_fixed - by_rate) <= 0.01 * len(bill_rows), (billed_fixed, by_rate)
+        if audit_days == 365:
+            assert abs(bf["strictly_irreducible_usd"] - floor["strictly_irreducible_usd"]) \
+                <= 0.01 * len(bill_rows), (bf["strictly_irreducible_usd"],
+                                           floor["strictly_irreducible_usd"])
+        fixed = f"equals, by {audit_days} days x the per-day charge,"
     assert not _close(bf["non_bypassable_usd"],
                       floor["non_bypassable_usd_historical"], eps=0.01), \
         (bf["non_bypassable_usd"], floor["non_bypassable_usd_historical"])
-    return (f"baseline_floor current-rate split (${bf['strictly_irreducible_usd']} / "
-           f"${bf['non_bypassable_usd']}) differs from twelve_month_floor's historical "
-           f"split (${floor['strictly_irreducible_usd']} / "
-           f"${floor['non_bypassable_usd_historical']}) -- the fix changes the "
-           "comparison, not just the label")
+    return (f"baseline_floor current-rate fixed charge ${bf['strictly_irreducible_usd']} {fixed} "
+           f"the audit's billed ${floor['strictly_irreducible_usd']} "
+           f"({len(fee_rows)} flat-fee periods in the audit); non-bypassable "
+           f"${bf['non_bypassable_usd']} modeled against ${floor['non_bypassable_usd_historical']} "
+           f"billed; a synthetic audit with four flat-fee periods sums to "
+           f"${mixed['strictly_irreducible_usd']}")
 
 
 # ---------------------------------------------------------------------------
@@ -1237,7 +1304,8 @@ def case_minimum_bill_provision_never_triggered_in_this_data():
         "'never triggered' claim needs updating, not this test relaxed"
     assert mb["legacy_figure_applicable_to_this_household"] is False
     window_periods = mb["monthly_net_position_window"]
-    assert len(window_periods) == 13
+    assert len(window_periods) == len(_audit_bill_rows()), (
+        len(window_periods), "periods; the bill CSV holds", len(_audit_bill_rows()))
     assert all(p["net_kwh"] > 0 for p in window_periods), \
         "expected every period in the window to show a positive (net-import) net_kwh"
     assert mb["any_period_net_generator_in_window"] is False
@@ -1313,17 +1381,17 @@ def case_true_up_years_group_by_printed_true_up_date():
     Every statement prints its own 'True-Up Date:' field, and this
     household's true-up date is 12/26 (2024, 2025) then 12/28 (2026) -- the
     true-up YEAR the printed field anchors to. parse_bills.
-    SUMMARY_STATEMENTS_ELEC (Aug 2025 - Jul 2026) straddles TWO of these:
-    of its 13 periods the first 7 end on or before 12/26/2025 and print that
-    date (6/27-7/28, 7/29-8/26, 8/27-9/25, 9/26-9/30, 10/1-10/27,
-    10/28-11/25, 11/26-12/26), and the last 6 print 12/28/2026. This
+    SUMMARY_STATEMENTS_ELEC straddles TWO of these: of its 12 periods the
+    first one (11/26/25-12/26/25) ends on 12/26/2025 and prints that date,
+    and the other 11 print 12/28/2026. The split is counted below from the
+    bill CSV's printed service-end dates and compared with the grouping. This
     test proves group_periods_by_true_up_year() actually separates them
     (rather than, say, collapsing everything into one group by accident),
     and that exactly one true-up year in this corpus is a COMPLETE cycle:
     12/26/2025, running contiguously from the day after the 12/26/2024
     settlement (2024-12-27) through a period ending exactly on 12/26/2025,
     365 days -- the year SUMMARY_STATEMENTS_ELEC's own window does NOT
-    fully contain (it starts mid-way through that year, at 2025-08-01)."""
+    fully contain (only the audit's first period falls in it)."""
     _require_corpus()
     result = irr.build()
     mb = result["minimum_bill_provision"]
@@ -1355,15 +1423,19 @@ def case_true_up_years_group_by_printed_true_up_date():
         audit_ends = [dt.datetime.strptime(r["period"].split(" - ")[1].strip(), "%m/%d/%y").date()
                       for r in csv.DictReader(fh) if r["statement_date"] in window]
     first = sum(1 for end in audit_ends if end <= dt.date(2025, 12, 26))
-    assert (first, len(audit_ends) - first) == (7, 6), (first, len(audit_ends) - first)
+    # hand count from the audit's twelve printed periods: one ends 12/26/25
+    assert (first, len(audit_ends) - first) == (1, 11), (first, len(audit_ends) - first)
     grouped = {tud: sum(1 for r in result["periods"] if r["statement_date"] in window
                         and r["statement_date"] in g["statements"])
                for tud, g in tuy.items()}
-    assert grouped == {"2024-12-26": 0, "2025-12-26": 7, "2026-12-28": 6}, grouped
-    # the generator's own description of the split carries the same counts
+    assert grouped == {"2024-12-26": 0, "2025-12-26": first,
+                       "2026-12-28": len(audit_ends) - first}, grouped
+    # The split is a fact of the audit in force, so the generator's docstrings
+    # must not type one: they point at the artifact's true_up_years instead.
     for fn in (irr.group_periods_by_true_up_year, irr.build_minimum_bill_provision):
         doc_text = " ".join(fn.__doc__.split())
-        assert "first 7" in doc_text and "last 6" in doc_text and "first 6" not in doc_text, fn.__name__
+        assert not re.search(r"\b(first|last) \d+\b|\b13 periods\b", doc_text), fn.__name__
+        assert "true_up_years" in doc_text, fn.__name__
     return (f"true-up years found: {sorted(tuy)}; 2025-12-26 is the one COMPLETE "
            f"cycle ({tuy['2025-12-26']['total_days']} days, "
            f"{tuy['2025-12-26']['period_count']} periods), straddled (not "
@@ -2194,22 +2266,55 @@ def case_caveat_ties_the_nbc_dollars_to_interval_net_not_gross_imports():
 
 @case
 def case_audit_floor_names_both_fixed_charges_and_is_never_called_rolling():
-    """The audit floor is the fixed charges actually billed: the flat Monthly
-    Service Fee on some periods and the per-day Base Services Charge on the
-    rest. The artifact publishes each component and the caveat states both.
+    """The audit floor is the fixed charges actually billed. The corpus holds
+    two kinds: the flat Monthly Service Fee before 2025-10-01 and the per-day
+    Base Services Charge from that date. An audit can hold both or one. The
+    artifact publishes each component (zero where no period billed it), and
+    the caveat states exactly the kinds the audit holds, never a share for a
+    kind no period billed.
 
     Expected amounts are derived here from data/bill_periods_electric.csv's
     monthly_service_fee and base_services_charge columns, which the generator's
     floor does not read (it sums fixed_charge_usd by fixed_charge_kind). The
-    audit is a pinned statement list, so no string in the artifact may call it
-    rolling, and the caveat must not give the per-day charge alone as the
-    audit floor."""
+    BOTH-KINDS wording, which the real audit may not exercise, is proved on
+    hand-written sentences and on a synthetic audit with four flat-fee
+    periods. The audit is a pinned statement list, so no string in the
+    artifact may call it rolling, and the caveat must not give the per-day
+    charge alone as the audit floor unless that is what the audit billed."""
+    # ---- the sentences, three hand-written cases ----
+    both = irr.fixed_charge_sentences(64.00, 4, 200.10, 9)
+    assert both["floor"] == ("$64.00 of the flat Monthly Service Fee in 4 periods plus "
+                             "$200.10 of the per-day Base Services Charge, which replaced "
+                             "that fee, in 9 periods"), both["floor"]
+    assert both["note"].startswith(
+        "4 of 13 periods in this window billed the pre-2025-10-01 flat Monthly Service "
+        "Fee ($16.00/month); 9 billed the per-day Base Services Charge"), both["note"]
+    only_bsc = irr.fixed_charge_sentences(0.0, 0, 289.60, 12)
+    assert only_bsc["floor"].startswith(
+        "$289.60 of the per-day Base Services Charge in 12 periods, the only fixed "
+        "charge any period of the audit billed"), only_bsc["floor"]
+    assert only_bsc["note"].startswith("All 12 periods in this window billed the per-day "
+                                       "Base Services Charge"), only_bsc["note"]
+    assert "$0.00" not in only_bsc["floor"] and "0 periods" not in only_bsc["floor"]
+    assert "0 of 12" not in only_bsc["note"]
+    only_fee = irr.fixed_charge_sentences(192.00, 12, 0.0, 0)
+    assert only_fee["floor"].startswith("$192.00 of the flat Monthly Service Fee in 12 "
+                                        "periods, the only fixed charge"), only_fee["floor"]
+    assert "$0.00" not in only_fee["floor"] and "0 of 12" not in only_fee["note"]
+    for bad in ((0.0, 0, 0.0, 0), (1.0, -1, 2.0, 3)):
+        try:
+            irr.fixed_charge_sentences(*bad)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"fixed_charge_sentences accepted {bad}")
+
+    # ---- the real audit, from the bill CSV ----
     window = set(irr.SUMMARY_STATEMENTS_ELEC)
-    with irr.PERIODS_CSV.open(newline="") as fh:
-        rows = [r for r in csv.DictReader(fh) if r["statement_date"] in window]
+    rows = _audit_bill_rows()
     fee_rows = [r for r in rows if r["monthly_service_fee"].strip()]
     bsc_rows = [r for r in rows if r["base_services_charge"].strip()]
-    assert fee_rows and bsc_rows, "this audit no longer holds both fixed charges"
+    assert fee_rows or bsc_rows, "this audit holds no fixed charge at all"
     assert len(fee_rows) + len(bsc_rows) == len(rows) and not any(
         r["monthly_service_fee"].strip() and r["base_services_charge"].strip()
         for r in rows), "a period carries both fixed charges or neither"
@@ -2217,10 +2322,10 @@ def case_audit_floor_names_both_fixed_charges_and_is_never_called_rolling():
     bsc = round(sum(float(r["base_services_charge"]) for r in bsc_rows), 2)
     total = round(sum(float(r["fixed_charge_total"]) for r in rows), 2)
     assert round(fee + bsc, 2) == total, (fee, bsc, total)
-    # every Monthly Service Fee period ends before every Base Services period
     ends = lambda rs: [dt.datetime.strptime(r["period"].split(" - ")[1].strip(),
                                             "%m/%d/%y").date() for r in rs]
-    assert max(ends(fee_rows)) < min(ends(bsc_rows))
+    if fee_rows and bsc_rows:
+        assert max(ends(fee_rows)) < min(ends(bsc_rows))
 
     doc = json.loads(irr.OUT.read_text())
     floor = doc["twelve_month_floor"]
@@ -2231,12 +2336,21 @@ def case_audit_floor_names_both_fixed_charges_and_is_never_called_rolling():
     assert floor["strictly_irreducible_usd"] == total, (floor["strictly_irreducible_usd"], total)
     assert len(floor["periods_on_monthly_service_fee"]) == len(fee_rows)
     assert len(floor["periods_on_base_services_charge"]) == len(bsc_rows)
-    sentence = (f"In twelve_month_floor it is the fixed charges actually billed over the "
-                f"fixed bill audit: ${fee:,.2f} of the flat Monthly Service Fee in "
-                f"{len(fee_rows)} periods plus ${bsc:,.2f} of the per-day Base Services "
-                f"Charge, which replaced that fee, in {len(bsc_rows)} periods.")
+    want = irr.fixed_charge_sentences(fee, len(fee_rows), bsc, len(bsc_rows))
+    sentence = ("In twelve_month_floor it is the fixed charges actually billed over the "
+                f"fixed bill audit: {want['floor']}.")
     assert sentence in doc["caveat"], doc["caveat"][:900]
+    assert floor["tariff_transition_note"] == want["note"], floor["tariff_transition_note"]
     assert "the per-day fixed charge, billed no matter" not in doc["caveat"]
+    # a kind no audit period billed gets no dollar share and no period count
+    if not fee_rows:
+        for text in (doc["caveat"], floor["tariff_transition_note"]):
+            assert "of the flat Monthly Service Fee in" not in text, text[:300]
+            assert not re.search(r"\b0 (?:of \d+ )?periods\b", text), text[:300]
+        assert f"${bsc:,.2f} of the per-day Base Services Charge in {len(bsc_rows)} periods" \
+            in doc["caveat"]
+    if not bsc_rows:
+        assert "of the per-day Base Services Charge in" not in doc["caveat"]
 
     def leaves(node, path=""):
         if isinstance(node, dict):
@@ -2253,11 +2367,27 @@ def case_audit_floor_names_both_fixed_charges_and_is_never_called_rolling():
         assert "rolling" not in text.lower(), f"{path} calls a window rolling"
     assert doc["caveat"].count("fixed bill audit") >= 4, doc["caveat"].count("fixed bill audit")
 
-    # a floor whose components do not add up to its total stops the run
     synthetic = [dict(r) for r in doc["periods"] if r["statement_date"] in window]
     rebuilt = irr.build_floor(synthetic)
     assert (rebuilt["strictly_irreducible_monthly_service_fee_usd"],
             rebuilt["strictly_irreducible_base_services_charge_usd"]) == (fee, bsc), rebuilt
+
+    # ---- a synthetic audit that holds BOTH kinds, through build_floor ----
+    mixed_rows = _mixed_audit_rows(doc["periods"])
+    mixed = irr.build_floor(mixed_rows)
+    kept = round(sum(r["fixed_charge_usd"] for r in mixed_rows[4:]), 2)
+    assert (mixed["strictly_irreducible_monthly_service_fee_usd"],
+            mixed["strictly_irreducible_base_services_charge_usd"]) == (64.00, kept), mixed
+    assert mixed["strictly_irreducible_usd"] == round(64.00 + kept, 2), mixed
+    assert len(mixed["periods_on_monthly_service_fee"]) == 4
+    assert mixed["tariff_transition_note"].startswith(
+        f"4 of {len(mixed_rows)} periods in this window billed the pre-2025-10-01 flat "
+        "Monthly Service Fee"), mixed["tariff_transition_note"]
+    mixed_caveat = irr.caveat_text(dt.date(2030, 1, 1), dt.date(2030, 12, 31), mixed)
+    assert (f"$64.00 of the flat Monthly Service Fee in 4 periods plus ${kept:,.2f} of the "
+            f"per-day Base Services Charge, which replaced that fee, in "
+            f"{len(mixed_rows) - 4} periods.") in mixed_caveat, mixed_caveat[:700]
+
     synthetic[0]["fixed_charge_kind"] = "another_charge"
     try:
         irr.build_floor(synthetic)
@@ -2267,7 +2397,9 @@ def case_audit_floor_names_both_fixed_charges_and_is_never_called_rolling():
         raise AssertionError("a fixed charge of a third kind was summed into the floor")
     return (f"audit floor ${total:,.2f} = ${fee:,.2f} Monthly Service Fee ({len(fee_rows)} "
             f"periods) + ${bsc:,.2f} Base Services Charge ({len(bsc_rows)} periods), "
-            f"derived from the bill CSV; {len(strings)} artifact strings, none says rolling")
+            f"derived from the bill CSV; the caveat states only the kinds billed; a "
+            f"synthetic audit with four flat-fee periods states both; "
+            f"{len(strings)} artifact strings, none says rolling")
 
 
 @case

@@ -32,7 +32,7 @@
     },
     "engine_provenance": {
       "analysis/nem3_grandfathering.py": "d6d10b841e7b7ddde6c8ceb6d494179cae081a4b608ae43bedf93bab8ca554ff",
-      "analysis/rates.py": "9396a1dc4dc0a690e04008abf4c15b8f23418e9600b1673fd142d73ff2606330"
+      "analysis/rates.py": "8f33a5efd8df251e5006a6414fa5f8ce382b50e6634a45307cb219f11ff65b1c"
     },
     "assumptions": {
       "import_basis": "gross imports at canonical frozen R.UDC + R.CEA + R.PCIA + R.NBC; distinct service dates times R.BSC",
@@ -406487,7 +406487,7 @@
       "samB.csv": "98dd23beb5f50f2996c1c5a01ff59243bf3a333fb748bad01031f19a0353b094"
     },
     "public_evidence_sha256": {
-      "analysis/rates.py": "9396a1dc4dc0a690e04008abf4c15b8f23418e9600b1673fd142d73ff2606330",
+      "analysis/rates.py": "8f33a5efd8df251e5006a6414fa5f8ce382b50e6634a45307cb219f11ff65b1c",
       "data/threeway_production_validation.csv": "9461bd712b61c6742651f674213980cff11a9b7ef7fbd1f1e2cfc6e8c77fb8d4",
       "data/enphase_daily_production.csv": "74475e990bf3e21774b9c61030ec0198c078376501a217ceb3322160e072bb3a",
       "data/battery_sizing_curve.json": "525b330f2df9f03464ea3f6d1ce8d480f0875673264a0519c1e3c08432fe90cb"

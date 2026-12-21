@@ -384,6 +384,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import household as HH
+import interval_export as IE
 import rates as R
 
 # ---------------------------------------------------------------------------
@@ -783,16 +784,25 @@ def load_intervals(path):
     if not rows:
         raise SystemExit(f"service_headroom.py: no interval rows parsed from "
                          f"{path.name} -- is this a Green Button 15-minute export?")
-    # A Green Button export's final day can be a placeholder: a full set of
-    # intervals, every one zero in both channels, for a day the utility had
-    # not posted when the file was pulled. It measures nothing, so it is
-    # dropped, by the same rule tou_audit.py applies to its coverage. Only the
-    # FINAL day, and only when every interval is zero: any other all-zero day
-    # stays in and is left to the checks downstream.
-    last = max(r[0] for r in rows)
-    if all(c == 0.0 and g == 0.0 for d, _h, c, g in rows if d == last):
-        rows = [r for r in rows if r[0] != last]
     return rows
+
+
+def drop_placeholder_final_day(rows):
+    """(rows without a placeholder final day, the day dropped or None).
+
+    A Green Button export's final day can be a placeholder: a full set of
+    intervals, every one zero in both channels, for a day the utility had
+    not posted when the file was pulled. It measures nothing, so it is
+    dropped before the envelope is built. The rule is
+    interval_export.placeholder_final_day, the one tou_audit.py and
+    nbc_bill_reconciliation.py also use: only the FINAL day, only with its
+    full set of intervals, only when every channel is zero. Any other
+    all-zero day stays in and is left to the checks downstream. The artifact
+    records the day dropped (provenance.placeholder_final_day_dropped)."""
+    day = IE.placeholder_final_day((d, h, (c, g)) for d, h, c, g in rows)
+    if day is None:
+        return rows, None
+    return [r for r in rows if r[0] != day], day
 
 
 def truncate_sam_padding(values):
@@ -3970,7 +3980,7 @@ def build_no_solar():
             f"before rerunning rather than clearing this check by deleting "
             f"real data.")
 
-    intervals = load_intervals(raw)
+    intervals, placeholder_day = drop_placeholder_final_day(load_intervals(raw))
     days = sorted({d for d, _h, _c, _g in intervals})
     R.validate_interval_coverage([(d, h) for d, h, _c, _g in intervals],
                                  days[0], days[-1])
@@ -4597,6 +4607,9 @@ def build_no_solar():
             "window_start": str(days[0]),
             "window_end": str(days[-1]),
             "window_days": len(days),
+            "placeholder_final_day_dropped": (
+                str(placeholder_day) if placeholder_day else None),
+            "placeholder_rule": IE.RULE,
             "interval_rows": n,
             "interval_minutes": 15,
             "intervals_per_day": {str(k): v for k, v in sorted(
@@ -4797,7 +4810,7 @@ def build():
                          f"{RAW_DIR} -- gross load cannot be reconstructed from "
                          f"the revenue meter alone")
 
-    intervals = load_intervals(raw)
+    intervals, placeholder_day = drop_placeholder_final_day(load_intervals(raw))
     days = sorted({d for d, _h, _c, _g in intervals})
     R.validate_interval_coverage([(d, h) for d, h, _c, _g in intervals],
                                  days[0], days[-1])
@@ -5474,6 +5487,9 @@ def build():
             "window_start": str(days[0]),
             "window_end": str(days[-1]),
             "window_days": len(days),
+            "placeholder_final_day_dropped": (
+                str(placeholder_day) if placeholder_day else None),
+            "placeholder_rule": IE.RULE,
             "interval_rows": n,
             "interval_minutes": 15,
             "intervals_per_day": {str(k): v for k, v in sorted(

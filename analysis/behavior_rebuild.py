@@ -332,15 +332,32 @@ ETA = np.sqrt(0.90)    # one-way efficiency (90% round-trip)
 BATT_CHARGE_KW = 5.0
 
 
-def load():
-    df = pd.read_csv(CSV, skiprows=13)
+def load(csv=None, start=None, end=None):
+    """The model-window frame every consumer reads. With no argument it reads
+    CSV and selects the model window (analysis/model_window.py).
+
+    `csv`, `start` and `end` (both dates inclusive) exist for ONE kind of
+    caller: a study that is a record of its own period and reads its own
+    dedicated export (analysis/dsgs_vpp_backtest.py). Such a caller passes all
+    three; the same coverage check runs against the dates it names."""
+    if (csv, start, end) != (None, None, None) and None in (csv, start, end):
+        raise SystemExit("behavior_rebuild.load: pass csv, start and end "
+                         "together (a study's own input and its own window), "
+                         "or none of them (the model window)")
+    first_day = MW.START if start is None else start
+    last_day = MW.END if end is None else end
+    if start is None:
+        window_start, window_end = WINDOW_START, WINDOW_END      # end exclusive
+    else:
+        window_start = pd.Timestamp(first_day)
+        window_end = pd.Timestamp(last_day) + pd.Timedelta(days=1)
+    df = pd.read_csv(CSV if csv is None else csv, skiprows=13)
     df.columns = [c.strip() for c in df.columns]
     df["dt"] = pd.to_datetime(df["Date"] + " " + df["Start Time"],
                               format="%m/%d/%Y %I:%M %p")
     for c in ["Consumption", "Generation"]:
         df[c] = pd.to_numeric(df[c])
-    end = WINDOW_END
-    df = df[(df.dt >= WINDOW_START) & (df.dt < end)]
+    df = df[(df.dt >= window_start) & (df.dt < window_end)]
     df = df.sort_values("dt").reset_index(drop=True)
     # Fail closed before ANY consumer computes: this loader feeds the dispatch,
     # package, findings and carbon pipelines, and a wholly missing day silently
@@ -348,7 +365,7 @@ def load():
     # expected calendar comes from the fixed window, not from the data.
     R.validate_interval_coverage(
         zip(df.dt.dt.date, df.dt.dt.hour + df.dt.dt.minute / 60),
-        MW.START, MW.END)
+        first_day, last_day)
     df["hour"] = df.dt.dt.hour + df.dt.dt.minute / 60
     # Weekend windows also apply on the eight tariff holidays; rates.off_peak_day
     # is the single source of that rule (confirmed against the bills, see

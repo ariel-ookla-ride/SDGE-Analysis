@@ -192,7 +192,59 @@ def case_load_periods_rejects_a_non_cca_provider():
             raise AssertionError("expected SystemExit for a non-CCA period")
         except SystemExit as e:
             assert p2 in str(e), str(e)
-    return "a fabricated non-CCA period among the 13-period corpus raises SystemExit naming it"
+    return "a fabricated non-CCA period among the audit corpus raises SystemExit naming it"
+
+
+@case
+def case_fixed_charge_note_states_only_the_charges_the_audit_billed():
+    """notes.fixed_charge_vintage_note is written from which fixed charge the
+    audit's periods billed (issue #325). An audit whose periods all billed the
+    Base Services Charge has no regime effect, and the sentence must not call
+    one "genuine"; an audit with flat-fee periods states how many. The count is
+    read from data/bill_periods_electric.csv's monthly_service_fee column for
+    the committed artifact."""
+    none = rbv.fixed_charge_vintage_sentence(-0.00195, 12, 0)
+    assert none.startswith("fixed_charge_vintage_effect ($-0.00) is not a regime effect "
+                           "in this audit: every one of its 12 periods billed the per-day "
+                           "Base Services Charge"), none
+    assert "genuinely a vintage/regime effect" not in none and "cent rounding" in none
+    some = rbv.fixed_charge_vintage_sentence(-72.89, 13, 4)
+    assert some.startswith("fixed_charge_vintage_effect ($-72.89) is genuinely a "
+                           "vintage/regime effect"), some
+    assert "the flat Monthly Service Fee in 4 of 13 periods" in some \
+        and "the Base Services Charge in the other 9" in some, some
+    unknown = rbv.fixed_charge_vintage_sentence(1.5, 12, None)
+    assert "Monthly Service Fee" not in unknown and "regime" not in unknown, unknown
+    for bad in (-1, 13):
+        try:
+            rbv.fixed_charge_vintage_sentence(0.0, 12, bad)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"accepted {bad} flat-fee periods out of 12")
+    out = ROOT / "data" / "reprice_by_vintage.json"
+    bills = ROOT / "data" / "bill_periods_electric.csv"
+    summary = ROOT / "data" / "electric_bill_summary.csv"
+    if not (out.exists() and bills.exists() and summary.exists()):
+        return "three hand-written cases pass; committed artifact not present"
+    doc = json.loads(out.read_text())
+    with summary.open(newline="") as fh:
+        audit_periods = {r["period"] for r in csv.DictReader(fh)}
+    with bills.open(newline="") as fh:
+        rows = [r for r in csv.DictReader(fh) if r["period"] in audit_periods]
+    assert len(rows) == doc["meta"]["n_periods"], (len(rows), doc["meta"]["n_periods"])
+    n_fee = sum(1 for r in rows if r["monthly_service_fee"].strip())
+    want = rbv.fixed_charge_vintage_sentence(doc["fixed_charge_vintage_effect"], len(rows), n_fee)
+    assert doc["notes"]["fixed_charge_vintage_note"] == want, doc["notes"]["fixed_charge_vintage_note"]
+    for path, text in (("meta.data_sources[0]", doc["meta"]["data_sources"][0]),
+                       ("notes.cip_adder_usd_explanation", doc["notes"]["cip_adder_usd_explanation"]),
+                       ("notes.unpriced_delivery_limitation", doc["notes"]["unpriced_delivery_limitation"]),
+                       ("notes.generation_rate_vintage_is_zero_by_evidence",
+                        doc["notes"]["generation_rate_vintage_is_zero_by_evidence"])):
+        assert f"{len(rows)}" in text and "13" not in text.replace("13.", ""), (path, text[:160])
+    return (f"the committed note states {n_fee} flat-fee periods of {len(rows)}, from the "
+            "bill CSV; every artifact string that counts the audit's periods prints "
+            f"{len(rows)}")
 
 
 @case
@@ -568,7 +620,7 @@ def case_verify_cca_generation_rate_flat_passes_on_the_real_corpus():
     docstring."""
     periods = rbv._load_periods()
     rbv._verify_cca_generation_rate_flat(periods)  # must not raise
-    return ("the real 13-period corpus's CEA generation rate is flat and equal "
+    return ("the real audit corpus's CEA generation rate is flat and equal "
             "to rates.CEA for every (season, TOU) cell -- verified against "
             "data/cca_generation_rates.csv, not assumed")
 
@@ -644,7 +696,7 @@ def case_verify_and_compute_generation_side_fees_passes_on_the_real_corpus():
     cip_adder_usd, state_surcharge_tax_usd = rbv._verify_and_compute_generation_side_fees(periods)
     assert abs(cip_adder_usd - 13.09) < 0.01, cip_adder_usd
     assert abs(state_surcharge_tax_usd - 3.94) < 0.01, state_surcharge_tax_usd
-    return (f"the real 13-period corpus's CIP adder (${cip_adder_usd:.2f}) and state "
+    return (f"the real audit corpus's CIP adder (${cip_adder_usd:.2f}) and state "
             f"surcharge tax (${state_surcharge_tax_usd:.2f}) are both verified and "
             "match the known real totals")
 

@@ -134,7 +134,9 @@
         "days_in_period": 29,
         "days_outside_export": 5
       }
-    ]
+    ],
+    "placeholder_final_day_dropped": "2026-12-01",
+    "placeholder_rule": "a day is dropped as a placeholder only when it is the export's last day, carries that calendar day's full set of 15-minute intervals, and every channel of every one of them is zero"
   },
   "tolerance": {
     "bucket": "max(1.0 kWh, 0.5%)",

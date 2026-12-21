@@ -478,8 +478,8 @@ else:
     # The export may run wider than the model window. Keep the window's own
     # reads: one per window day, stamped the morning after the day begins
     # (the same rule as heat_pump_conversion.load_gas_daily).
-    gas = gas[(gas["date"] >= MW.START + dt.timedelta(days=1))
-              & (gas["date"] <= MW.END_EXCLUSIVE)]
+    gas = gas[(gas["date"] >= MW.GAS_READ_FIRST)
+              & (gas["date"] <= MW.GAS_READ_LAST)]
     w = pd.read_csv(DATA / "weather_daily_tmean.csv", skiprows=1,
                     names=["date", "tf"])  # index header row, then date,tmean(F)
     w["date"] = pd.to_datetime(w["date"]).dt.date

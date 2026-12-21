@@ -227,10 +227,12 @@ HAS_GAS = _flag("household.has_gas")
 # may run wider than the model window. The reads this study uses are the
 # model window's own: one per window day, each stamped the morning after the
 # day begins, so the first read used is stamped the day after
-# model_window.START and the last the day after model_window.END. Derived
-# from the window, never typed, so the gas year moves with the model year.
-GAS_READ_FIRST = MW.START + dt.timedelta(days=1)
-GAS_READ_LAST = MW.END_EXCLUSIVE
+# model_window.START and the last the day after model_window.END. The two
+# dates and the stamping convention are held in ONE place,
+# analysis/model_window.py (GAS_READ_FIRST, GAS_READ_LAST), which
+# extended_findings.py uses too.
+GAS_READ_FIRST = MW.GAS_READ_FIRST
+GAS_READ_LAST = MW.GAS_READ_LAST
 
 
 def load_gas_daily(first=None, last=None):

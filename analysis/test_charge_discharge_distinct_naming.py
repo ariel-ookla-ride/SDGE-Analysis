@@ -18,6 +18,7 @@ BEFORE importing, so this file always imports cleanly, private/ or not.
 Run from the repo root:  ./.venv/bin/python analysis/test_charge_discharge_distinct_naming.py
 """
 import inspect
+import json
 import pathlib
 import sys
 import tempfile
@@ -182,6 +183,50 @@ def case_committed_dispatch_artifact_pw3x_and_high_use_the_expansion_constant():
     return "committed artifact's pw3x/high rows use CHARGE_KW_WITH_EXPANSION, pw3/mid use CHARGE_KW"
 
 
+_SURPLUS_N = 40           # intervals in the hand-built frame
+_SURPLUS_CAP = 1000.0     # kWh: a pack the frame cannot fill at either rate
+
+
+def _surplus_frame(n=_SURPLUS_N, gen_kwh=3.0):
+    """`n` consecutive 15-minute intervals from midnight on a winter weekday
+    (all before the 4pm on-peak start), each exporting `gen_kwh` (12 kW at the
+    default: above both the 5 kW and the 11.5 kW cap), no consumption, no
+    event. A pack too large to fill (_SURPLUS_CAP) then charges at exactly the
+    cap in every interval: 40 x 11.5/4 = 115 kWh symmetric, 40 x 5/4 = 50 kWh
+    at the 5 kW charge cap, with no on-peak interval to discharge into and no
+    overnight top-up (that branch needs an interval with no generation) to
+    erase the difference. Carries the columns both script-style sims read off
+    their module-global frame."""
+    dtr = pd.date_range("2026-01-07 00:00", periods=n, freq="15min")
+    d = pd.DataFrame({"dt": dtr})
+    d["hour"] = d.dt.dt.hour + d.dt.dt.minute / 60
+    d["seas"] = "W"
+    d["p"] = [R.period_at(ts) for ts in d.dt]
+    assert set(d["p"]) <= {"off", "sop"}, set(d["p"])
+    d["date"] = d.dt.dt.date
+    d["Consumption"] = 0.0
+    d["Generation"] = gen_kwh
+    d["event"] = False
+    return d
+
+
+class _swapped_frame:
+    """Run a script-style module's function against a synthetic frame: the
+    module-global `d` it reads is replaced for the block and always restored."""
+
+    def __init__(self, module, frame):
+        self.module, self.frame = module, frame
+
+    def __enter__(self):
+        self.saved = self.module.d
+        self.module.d = self.frame
+        return self.frame
+
+    def __exit__(self, *exc):
+        self.module.d = self.saved
+        return False
+
+
 @case
 def case_battery_backup_sims_sim_threads_a_distinct_charge_pwr():
     """battery_backup_sims.sim's charge_pwr must be separate from its
@@ -189,36 +234,66 @@ def case_battery_backup_sims_sim_threads_a_distinct_charge_pwr():
     actually gate the charging branches (export-forgone-credit and overnight
     grid top-up), not just the discharge branch. battery_backup_sims.py reads
     usage.csv at import time (script-style), so this needs the private
-    archive staged in private/verify -- see _import_eager_script_module."""
+    archive staged in private/verify -- see _import_eager_script_module.
+
+    WHERE THE CAP IS PROVED. A no-op'd charge_pwr (cpwr = pwr unconditionally)
+    must fail this case. That is proved on a hand-built frame, where the
+    expected figure is arithmetic: forty intervals each exporting 12 kW into
+    an empty, oversized pack charge 115 kWh at the symmetric 11.5 kW and 50 kWh
+    at a 5 kW charge cap, and sim() counts each charged kWh at (rate - NBC). The
+    measured year is NOT where it is proved: sim() reports whole dollars, and
+    on the current model year the two runs round to the same forgone credit,
+    so an inequality on the real year cannot tell a working cap from an
+    ignored one. The real-year assertions below state only what that year
+    shows."""
     bbs = _import_eager_script_module("battery_backup_sims")
     sig = inspect.signature(bbs.sim)
     assert "charge_pwr" in sig.parameters
     assert sig.parameters["charge_pwr"].default is None
 
+    # ---- the cap, on the hand-built frame ----
+    frame = _surplus_frame()
+    frame["rate"] = [bbs.UDC[sn][pd_] + bbs.WFNBC + bbs.PCIA + bbs.CEA[sn][pd_]
+                     for sn, pd_ in zip(frame.seas, frame.p)]
+    per_kwh = [max(r - bbs.NBC, 0) for r in frame["rate"]]
+    assert min(per_kwh) > 0.05, per_kwh
+    want_sym = round(sum(11.5 / 4 * v for v in per_kwh))     # 115 kWh charged
+    want_asym = round(sum(5.0 / 4 * v for v in per_kwh))     # 50 kWh charged
+    assert want_sym - want_asym >= 3, (want_sym, want_asym)
+    with _swapped_frame(bbs, frame):
+        s_sym = bbs.sim(_SURPLUS_CAP, 11.5, "test")
+        s_asym = bbs.sim(_SURPLUS_CAP, 11.5, "test", charge_pwr=5.0)
+        s_same = bbs.sim(_SURPLUS_CAP, 11.5, "test", charge_pwr=11.5)
+    assert s_sym["forgone_export_credits"] == want_sym, (s_sym, want_sym)
+    assert s_asym["forgone_export_credits"] == want_asym, (
+        f"a distinct charge_pwr=5.0 must charge 50 kWh, not 115, across forty "
+        f"12 kW surplus intervals: forgone credit {s_asym['forgone_export_credits']}, "
+        f"hand-computed {want_asym} (symmetric {want_sym}) -- an equal value is the "
+        "exact signature of charge_pwr being silently ignored (a no-op)")
+    assert s_same == s_sym, "charge_pwr equal to pwr must reproduce the default"
+
+    # ---- the measured year: what it shows, not a proof of the cap ----
     r_sym = bbs.sim(13.5, 11.5, "test")
     r_asym = bbs.sim(13.5, 11.5, "test", charge_pwr=5.0)
-    # Reviewer finding (independent code-reviewer agent, PR #69): the
-    # PREVIOUS version of this assertion checked net_annual_savings with a
-    # non-strict "<=" -- on this household's real measured year,
-    # net_annual_savings does not actually move between sym/asym (both round
-    # to 1680), so that assertion passed even against a completely no-op'd
-    # charge_pwr (cpwr = pwr unconditionally, ignoring the parameter). The
-    # real observable effect of a distinct charge_pwr here is
-    # forgone_export_credits: a tighter charge cap spreads the same total
-    # charge throughput across more/different-priced intervals while filling
-    # the pack, moving forgone_export_credits from 381 (symmetric) to 382
-    # (charge_pwr=5.0) even though net_annual_savings washes out in rounding.
-    # Asserting on the field that actually changes is what makes a no-op
-    # genuinely fail this test.
-    assert r_asym["forgone_export_credits"] != r_sym["forgone_export_credits"], (
-        f"a distinct charge_pwr=5.0 must produce a MEASURABLY different "
-        f"forgone_export_credits than the symmetric default (both "
-        f"{r_sym['forgone_export_credits']} here) -- equal values are the "
-        "exact signature of charge_pwr being silently ignored (a no-op)")
-    assert r_sym["forgone_export_credits"] == 381, r_sym["forgone_export_credits"]
-    assert r_asym["forgone_export_credits"] == 382, r_asym["forgone_export_credits"]
     assert r_sym["power_kw"] == 11.5, "sim's own power_kw field must report discharge, unaffected by charge_pwr"
-    return "battery_backup_sims.sim threads a distinct charge_pwr, separate from its discharge pwr"
+    assert r_asym["power_kw"] == 11.5
+    gap = r_asym["forgone_export_credits"] - r_sym["forgone_export_credits"]
+    committed = ROOT / "data" / "battery_sim.json"
+    tied = ""
+    if committed.exists():
+        rows = [r for r in json.loads(committed.read_text())
+                if r["config"] == "1x Tesla Powerwall 3"]
+        assert len(rows) == 1, rows
+        published = {k: v for k, v in rows[0].items() if k != "config"}
+        mine = {k: v for k, v in r_asym.items() if k != "config"}
+        assert mine == published, (
+            "the published Powerwall 3 row is the 5 kW charge-cap run", mine, published)
+        tied = "; the 5 kW run equals the published battery_sim.json Powerwall 3 row"
+    return ("battery_backup_sims.sim threads a distinct charge_pwr, separate from its "
+            f"discharge pwr: on forty 12 kW surplus intervals the forgone credit is "
+            f"${want_asym} at 5 kW against ${want_sym} symmetric, both hand-computed; "
+            f"on the measured year the whole-dollar forgone credits differ by ${gap}"
+            + tied)
 
 
 @case
@@ -259,30 +334,58 @@ def case_deep_analyses_cost_with_batt_threads_a_distinct_charge_pwr():
     grid top-up), not just the on-peak discharge branch. deep_analyses.py
     reads usage.csv (and battery_dispatch_policies.json) at import time
     (script-style), so this needs the private archive staged in
-    private/verify -- see _import_eager_script_module."""
+    private/verify -- see _import_eager_script_module.
+
+    WHERE THE CAP IS PROVED. On a hand-built frame the effect is arithmetic,
+    and its SIGN is part of the arithmetic: forty intervals each exporting
+    12 kW into an empty, oversized pack charge 115 kWh symmetric and 50 kWh at
+    a 5 kW charge cap; with nothing to discharge into, each charged kWh only
+    forgoes an export credit of (rate - NBC), so the capped run costs LESS by
+    65 kWh of forgone credit. Which way the cap moves a whole measured year
+    depends on that year (less forgone credit against less stored energy to
+    discharge on-peak), so the real-year assertion is that the cap changes the
+    cost by far more than float noise, in either direction: an ignored
+    charge_pwr gives exactly 0.0."""
     da = _import_eager_script_module("deep_analyses")
     sig = inspect.signature(da.cost_with_batt)
     assert "charge_pwr" in sig.parameters
     assert sig.parameters["charge_pwr"].default is None
 
+    # ---- the cap, on the hand-built frame ----
+    frame = _surplus_frame()
+    with _swapped_frame(da, frame):
+        r = da.rates(da.UDC5, da.CEA5)
+        per_kwh = [max(v - da.NBC, 0) for v in r]
+        s_sym = da.cost_with_batt(da.UDC5, da.CEA5, False, cap=_SURPLUS_CAP)
+        s_asym = da.cost_with_batt(da.UDC5, da.CEA5, False, cap=_SURPLUS_CAP,
+                                   charge_pwr=5.0)
+        s_same = da.cost_with_batt(da.UDC5, da.CEA5, False, cap=_SURPLUS_CAP,
+                                   charge_pwr=11.5)
+    assert min(per_kwh) > 0.05, per_kwh
+    # no consumption: cost = -(export credit) + forgone credit + 365 x BSC
+    credit = sum(3.0 * v for v in per_kwh)
+    want_sym = -credit + sum(11.5 / 4 * v for v in per_kwh) + 365 * da.BSC
+    want_asym = -credit + sum(5.0 / 4 * v for v in per_kwh) + 365 * da.BSC
+    assert abs(s_sym - want_sym) < 1e-9, (s_sym, want_sym)
+    assert abs(s_asym - want_asym) < 1e-9, (
+        f"charge_pwr=5.0 must charge 50 kWh, not 115, across forty 12 kW surplus "
+        f"intervals: cost {s_asym}, hand-computed {want_asym} (symmetric {want_sym}) "
+        "-- the symmetric value here is the exact signature of charge_pwr being "
+        "silently ignored (a no-op)")
+    assert want_sym - want_asym > 1.0, (want_sym, want_asym)
+    assert s_same == s_sym, "charge_pwr equal to pwr must reproduce the default"
+
+    # ---- the measured year: the cap binds somewhere in it ----
     c_sym = da.cost_with_batt(da.UDC5, da.CEA5, False)
     c_asym = da.cost_with_batt(da.UDC5, da.CEA5, False, charge_pwr=5.0)
-    # Reviewer finding (independent code-reviewer agent, PR #69): the
-    # PREVIOUS version of this assertion ("c_asym >= c_sym - 1e-6") is a
-    # near-no-op itself -- it passes whenever c_asym is anywhere at or above
-    # c_sym minus a hair, which is also exactly what a genuinely no-op'd
-    # charge_pwr (cpwr = pwr unconditionally) would produce (c_asym == c_sym
-    # exactly). On this household's real data the two values are actually
-    # DIFFERENT (c_sym=3201.342094106666, c_asym=3201.869409756666, a
-    # ~$0.53 gap, comfortably above float noise), so a strict inequality
-    # with a real margin is what actually distinguishes the fix from a
-    # no-op.
-    assert c_asym > c_sym + 0.1, (
-        f"charge_pwr=5.0 must produce a MEASURABLY higher cost than the "
-        f"symmetric default (c_sym={c_sym}, c_asym={c_asym}) -- equal or "
-        "near-equal values here are the exact signature of charge_pwr "
-        "being silently ignored (a no-op)")
-    return "deep_analyses.cost_with_batt threads a distinct charge_pwr, separate from its discharge pwr"
+    assert abs(c_asym - c_sym) > 0.01, (
+        f"charge_pwr=5.0 must change the measured year's cost by more than float "
+        f"noise (c_sym={c_sym}, c_asym={c_asym}) -- an exactly equal value is the "
+        "signature of charge_pwr being silently ignored (a no-op)")
+    return ("deep_analyses.cost_with_batt threads a distinct charge_pwr, separate from "
+            f"its discharge pwr: on forty 12 kW surplus intervals the capped run costs "
+            f"${want_sym - want_asym:.2f} less, as hand-computed; on the measured year "
+            f"the cap moves the cost by ${c_asym - c_sym:+.3f}")
 
 
 def main():

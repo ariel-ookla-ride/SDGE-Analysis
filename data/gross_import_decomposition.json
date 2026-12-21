@@ -12,7 +12,7 @@
    "data/pvoutput_daily.csv, data/enphase_daily_production.csv (2025-11-26..2026-11-25 daily production)",
    "data/pvoutput_yearly_2020-2025.csv (6-year annual production)",
    "data/weather_daily_tmean.csv (Open-Meteo daily mean temperature, same trailing year)",
-   "data/soiling_results.json (soiling validation target, reused read-only)",
+   "data/soiling_results.json (soiling validation target, reused read-only; only its 2024 cleaning-event block is read; the artifact's own study window is 2025-07-24..2026-07-23, not the model window)",
    "private/1-raw-data/enphase_sam8760_{2025,2026}.csv via samA.csv/samB.csv (SAM hourly load; physical provenance unresolved)",
    "private raw Green Button 15-min export (usage.csv, 2025-11-02..2026-11-30)",
    "analysis/behavior_rebuild.py detect_sessions() (EV attribution, reused read-only)"
@@ -160,7 +160,20 @@
   "clearsky_annual_spread_pct": 0.147,
   "clearsky_note": "Clear-sky annual insolation varies only ~0.15% year to year (leap-day effect only) -- geometry cannot explain the observed 14.0% peak-to-trough swing in avg_eff_kwh_per_kw_day (2022 4.839 -> 2023 4.245). This check does not isolate weather, soiling, or panel aging. Earlier daily production samples exist in cleaning_study_daily.csv, but the study's saved weather and production records do not cover the full comparison well enough to separate those effects.",
   "single_event_soiling_swing_pct": 11.8,
-  "single_event_soiling_basis": "data/soiling_results.json -> sanity_check_2024_cleaning: an 11.8% production gain estimated by difference-in-differences after the 2024-08-12 cleaning, following ~134 dry days (~4.4 months) with no rain. The estimate uses measured daily production and control years; attribution to cleaning is not a direct meter measurement. It is reused read-only from analysis/soiling_analysis.py, never recomputed here, and does not establish a full-year correction or bound.",
+  "single_event_soiling_basis": "data/soiling_results.json -> sanity_check_2024_cleaning: an 11.8% production gain estimated by difference-in-differences after the 2024-08-12 cleaning, following ~134 dry days (~4.4 months) with no rain. The estimate uses measured daily production and control years; attribution to cleaning is not a direct meter measurement. It is reused read-only from analysis/soiling_analysis.py, never recomputed here, and does not establish a full-year correction or bound. data/soiling_results.json is the soiling study's record for its own window, 2025-07-24..2026-07-23; it is not regenerated for this model year (2025-11-26..2026-11-25). Only its 2024 cleaning-event block is read here; no figure built on the soiling study's window (its soiling rate, rain events or annual economics) is used.",
+  "single_event_soiling_source_period": {
+   "soiling_study_window": [
+    "2025-07-24",
+    "2026-07-23"
+   ],
+   "model_window": [
+    "2025-11-26",
+    "2026-11-25"
+   ],
+   "same_window_as_model": false,
+   "block_read": "sanity_check_2024_cleaning",
+   "event_date": "2024-08-12"
+  },
   "reconciliation": {
    "existing_report_best_estimate_range_pct_per_yr": [
     0.5,
