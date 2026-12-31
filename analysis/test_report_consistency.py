@@ -2965,6 +2965,11 @@ def case_nem3_grandfathering_section_matches_the_artifact():
     n3_path = ROOT / "data" / "nem3_grandfathering.json"
     assert n3_path.exists(), f"{n3_path} is committed public data and must exist"
     n3 = json.loads(n3_path.read_text())
+    # A transfer of tariff status does not transfer the modeled savings.
+    claims = [p for p in re.findall(r"<p\b[^>]*>.*?</p>", HTML, re.S)
+              if "buyer" in p.lower() and "NEM 2.0" in p]
+    assert claims and all("A buyer's savings depend on" in p and
+                          "value applies to a buyer" not in p for p in claims), claims
     nem2 = n3["nem2"]["annual_bill_usd_modeled"]
     nbt = n3["nbt_counterfactual"]["NBT26"]
     alt = n3["generation_component_sensitivity"]["alternative_bills"]["NBT26"]
