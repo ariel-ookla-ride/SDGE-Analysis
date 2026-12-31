@@ -265,7 +265,7 @@
    "files": {
     "battery_dispatch_policies.json": {
      "read_from": "data/battery_dispatch_policies.json",
-     "sha256": "b64063c98a8e98a124aaf504c5c90dcf8f7a39ba273f073cbbad6f8a32350fae",
+     "sha256": "c65b5e1dbc9720c3dc987abd7a50d9b90a80878411558f6c00b499bc83ba2a04",
      "matches_committed_copy": true,
      "written_by": "battery_dispatch_policies.py"
     },

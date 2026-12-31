@@ -70,7 +70,7 @@ INPUT DISTRIBUTIONS AND THEIR EVIDENTIAL BASIS
    evidential_basis sentence names whichever fix actually ran. This is a
    MODELED, not-yet-implemented
    change: §7 of the report recommends the EV-charging fix as a still-pending
-   action ("do it this week"), not something this household has actually
+   action, not something this household has actually
    sustained -- an earlier draft of this docstring wrongly called it "already
    an OBSERVED, completed behavior" to justify a more confident Beta(4,1)
    prior (mean 0.8), which overstated what evidence actually supports. What IS real, if
@@ -86,17 +86,12 @@ INPUT DISTRIBUTIONS AND THEIR EVIDENTIAL BASIS
    lossB = (annual_lost_kwh under data/soiling_results.json's scenario_B_
    2024_cleaning_evidence MINUS annual_lost_kwh under scenario_A_this_years_
    evidence) / annual_generation_kwh -- an INCREMENTAL fraction, not scenario
-   B's raw loss. gen0 (the Green Button Generation column) is THIS YEAR'S
-   actual, already-soiled measured production; scenario A IS "this year's
-   evidence", so gen0 already reflects roughly scenario A's own loss. An
-   earlier draft scaled gen0 by scenario A's or B's RAW loss fraction, which
-   subtracted scenario A's already-embedded loss a second time. The distribution's
-   low/mode of 0 represents "soiling
-   holds at roughly its current (scenario A) rate" (the observed baseline
-   itself); its upper tail represents "soiling worsens further, to scenario
-   B's dirtier rate" -- the report's own "split evidence" characterization,
-   reframed as a distance FROM the observed state rather than two competing
-   absolute loss levels applied to the same series. This fractional
+   B's raw loss. Green Button Generation (gen0) measures grid exports.
+   We reconstruct gross production separately before computing shortfalls.
+   The rain study's scenario A is a proxy for baseline soiling in the model
+   year. The meter cannot establish that rate. The distribution's low and
+   mode of zero leave production unchanged. Using the difference from A to B
+   avoids subtracting the assumed baseline loss twice. This fractional
    generation loss is converted into a battery-marginal-saving derate via
    `soiling_factor()`, calibrated from REAL dispatch reruns (see CALIBRATION
    below), not an assumed proportionality.
@@ -977,16 +972,8 @@ def dispatch_calibration():
     gen_kwh = soiling["annual_generation_kwh"]
     lost_A = soiling["scenario_A_this_years_evidence"]["annual_lost_kwh"]
     lost_B = soiling["scenario_B_2024_cleaning_evidence"]["annual_lost_kwh"]
-    # gen0 (the Green Button Generation column) is THIS YEAR'S actual, already-
-    # soiled measured production -- scenario A IS "this year's evidence", so
-    # gen0 already reflects roughly scenario A's own loss, not a hypothetical
-    # clean baseline. Scaling gen0 by (1 - lost_A/gen_kwh) as an earlier draft
-    # did would subtract scenario A's loss a SECOND time on top of production
-    # that already embeds it. lossA is therefore
-    # 0 by construction (the observed baseline already IS the scenario-A
-    # state); lossB is the INCREMENTAL further loss to reach scenario B's
-    # worse, dirtier state RELATIVE TO that same observed baseline, not
-    # scenario B's loss applied on top of an already-scenario-A-reduced series.
+    # Treat scenario A as the baseline proxy. Only the additional loss
+    # relative to A reduces reconstructed production in the model year.
     lossA = 0.0
     lossB = (lost_B - lost_A) / gen_kwh
 
@@ -2213,8 +2200,8 @@ def build(N_full=5000, seed_full=43, N_legacy=5000, seed_legacy=42):
             "soiling_loss_fraction": {"dist": "Triangular", "low": lossA, "mode": lossA,
                                       "high": lossB, "evidential_basis":
                                       "data/soiling_results.json's split evidence, expressed "
-                                      "relative to the observed baseline: 0 = holds at scenario_A_this_years_evidence's rate "
-                                      "(already embedded in the measured Generation column), "
+                                      "relative to reconstructed production. Use scenario_A_this_years_evidence "
+                                      "as the baseline proxy (zero additional loss). The meter measures exports. "
                                       "lossB = the INCREMENTAL loss to reach scenario_B_2024_"
                                       "cleaning_evidence's worse rate"},
             "round_trip_efficiency": {"dist": "Uniform", "low": RTE_LO, "high": RTE_HI,

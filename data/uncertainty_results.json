@@ -43,7 +43,7 @@
    "low": 0.0,
    "mode": 0.0,
    "high": 0.05279410891383099,
-   "evidential_basis": "data/soiling_results.json's split evidence, expressed relative to the observed baseline: 0 = holds at scenario_A_this_years_evidence's rate (already embedded in the measured Generation column), lossB = the INCREMENTAL loss to reach scenario_B_2024_cleaning_evidence's worse rate"
+   "evidential_basis": "data/soiling_results.json's split evidence, expressed relative to reconstructed production. Use scenario_A_this_years_evidence as the baseline proxy (zero additional loss). The meter measures exports. lossB = the INCREMENTAL loss to reach scenario_B_2024_cleaning_evidence's worse rate"
   },
   "round_trip_efficiency": {
    "dist": "Uniform",

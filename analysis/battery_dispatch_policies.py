@@ -951,8 +951,7 @@ if __name__ == "__main__":
     out = {"baseline_bill_current_rates": round(base),
            "published_policy": PUBLISHED_POLICY}
     # Serviceable-load inputs behind the report's §6 sentence. Period assignment is
-    # rates.period_at, which applies the eight tariff holidays that tou_audit.py
-    # confirmed against the bills, so this now agrees with the holiday-as-weekend
+    # rates.period_at, which applies the same holiday-as-weekend
     # convention the legacy ranking model has always used. The two bases used to
     # disagree by ~40 kWh of off-peak import; that gap is closed.
     _p = d.p.values; _kw = imp0 * 4

@@ -77,8 +77,8 @@ allin  = lambda s, p: UDC[s][p] + CEA[s][p] + PCIA + NBC  # upper marginal impor
 def holidays(years):
     """The eight tariff holidays that take weekend TOU windows.
 
-    Source: research/rates-reference.md. Confirmed against the bills individually
-    by analysis/tou_audit.py -- this is measured, not assumed.
+    Source: research/rates-reference.md. See tou_audit_summary.json for
+    the evidence available for each date.
 
     WEEKEND-FALLING HOLIDAYS carry the documented observed-day rule: SDG&E's
     holiday-TOU documentation (sdge.ca/sdge-holiday-rates, read 2026-07-29) states

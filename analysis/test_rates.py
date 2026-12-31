@@ -54,10 +54,12 @@ def case_holiday_claims_respect_the_bill_evidence():
     confirmed = {r["date"] for r in evidence["holiday_evidence"] if r["confirmed"]}
     if len(confirmed) < 8:
         claim = re.compile(r"eight bill-confirmed tariff holidays|confirms? all eight tariff"
-                           r"\s+holidays|all eight are confirmed individually", re.I)
+                           r"\s+holidays|all eight are confirmed individually|"
+                           r"eight tariff holidays that .*?confirmed against the bills|"
+                           r"Confirmed against the bills individually", re.I)
         sources = [*ANALYSIS.glob("*.py"), *root.glob("*.md"), root / "index.html",
                    *(root / "data").glob("*.json")]
-        stale = [p.name for p in sources if p.name != "test_rates.py" and claim.search(p.read_text())]
+        stale = [p.name for p in sources if p.name != "test_rates.py" and claim.search(" ".join(p.read_text().split()))]
         assert not stale, (confirmed, stale)
     return f"holiday claims respect the {len(confirmed)} dates confirmed by bills"
 
