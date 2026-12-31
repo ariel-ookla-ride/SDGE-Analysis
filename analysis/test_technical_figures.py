@@ -1075,14 +1075,14 @@ _SURPLUS_GAP = ("diff", J(*_SURPLUS_POINT, "old_averaged_slope_prediction"),
 _RECONSTRUCTED = J(UR, "calibration", "production_reconstruction", "gross_production_kwh")
 _METER_DERIVED = J(MCV, "production_profile", "reconciliation_enphase_meter_record",
                    "derived_kwh_non_dst_days")
-allow("3.25", "13,100 kWh", "other_artifact", ref=J(BR, "detection", "ev_kwh_expected"))
+allow("3.25", "13,706 kWh", "other_artifact", ref=J(BR, "detection", "ev_kwh_total"))
 for _fig, _slope in (("0.66%", "soil_slope_loss_pre"), ("0.79%", "soil_slope_loss_mid")):
     allow("3.25", _fig, "derived",
           expr=("product", J(UR, "calibration", _slope), _LOSS_B, K("100")))
 allow("3.25", "86%", "derived",
-      expr=("pct", ("diff", J(BR, "detection", "ev_kwh_expected"),
+      expr=("pct", ("diff", J(BR, "detection", "ev_kwh_total"),
                     J(BDP, "post_behavior", "kwh_moved")),
-            J(BR, "detection", "ev_kwh_expected")))
+            J(BR, "detection", "ev_kwh_total")))
 allow("3.25", "29,866 kWh", "private_only",
       reason="annual sum of the raw SAM 8760 hourly column; the SAM export is "
              "not tracked")

@@ -50,9 +50,9 @@ Two things it deliberately does not do, both established by that audit:
     super-off-peak while leaving the period total right. Anything re-billing
     history needs the historical WINDOWS, not just historical prices.
   * The eight tariff holidays in research/rates-reference.md take WEEKEND windows.
-    Each is confirmed against the bills by analysis/tou_audit.py: dropping any one
-    makes its billing period reconcile worse, by 5.0 to 59.3 kWh against a 3.0 kWh
-    rounding bound. Callers get this by passing off_peak_day(date) as period()'s
+    See tou_audit_summary.json for evidence by holiday. A Saturday holiday
+    has the weekend window even without the holiday rule.
+    Callers get this by passing off_peak_day(date) as period()'s
     is_weekend argument rather than a bare weekday test.
 """
 import datetime as _dt

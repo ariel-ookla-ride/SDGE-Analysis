@@ -6,7 +6,7 @@
   "onpeak_import_kwh": 3635,
   "servable_offpeak_house_kwh": 1929,
   "serviceable_total_kwh": 5564,
-  "note": "canonical rates.period_at assignment, including the eight bill-confirmed tariff holidays as weekend days"
+  "note": "canonical rates.period_at assignment, including the eight tariff holidays as weekend days"
  },
  "pw3": {
   "evening": {

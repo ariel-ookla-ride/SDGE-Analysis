@@ -37,10 +37,9 @@ are re-derived by this script every run rather than trusted:
   and super-off-peak, with no effect on the period total.
 
   Holidays. The tariff assigns weekend windows to the holidays listed in
-  research/rates-reference.md, and all eight are confirmed individually against the
-  bills. Removing any one of them from the set makes its own billing period
-  reconcile measurably worse, by between 5.0 and 59.3 kWh against a 3.0 kWh
-  rounding bound, so none of them rests on the tariff sheet alone.
+  research/rates-reference.md. The holiday_evidence entries compare each holiday
+  with an ordinary day of the same week. A weekend date already gets weekend
+  windows. Its own billed usage cannot distinguish the holiday rule.
 
   Weekend-falling holidays additionally get an observed-day adjudication
   (weekend_shift_evidence): the no-shift, observed-Friday and observed-Monday

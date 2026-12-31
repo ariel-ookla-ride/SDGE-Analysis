@@ -442,10 +442,9 @@ not claimed, as `publish.py` states.
 
 > **This script is no longer in the repository** (deleted 2026-07-24, commit `15f14bb`). Its
 > plan × battery matrix is superseded by `battery_plan_matrix.py` (§3.16) and its package
-> figures by the integrated pipeline (§3.13). The section is kept because two things still
-> trace to it: the legacy matrix quoted below as historical record, and the `$1,347/yr`
-> Monte Carlo base still carried as a fixed constant in `deep_analyses.py` (§3.9) — the
-> report labels that figure's provenance in §13. Its behavior method — trimming intervals to
+> figures by the integrated pipeline (§3.13). The legacy matrix below records the
+> source of the former `$1,347/yr` Monte Carlo input. The current simulation uses
+> the post-shift battery marginal from `battery_dispatch_policies.json`. Its behavior method — trimming intervals to
 > a 2.5 kW cap and re-billing the trimmed energy at an averaged super-off-peak rate — is the
 > year-end lump-sum shortcut `CLAUDE.md` §1b now forbids; `behavior_rebuild.py` (§3.12)
 > replaced it with physical energy movement. Do not reuse the method described here.
@@ -1536,7 +1535,7 @@ sentence's serviceable-load inputs on the canonical period assignment: non-super
 import **7,658 kWh**, on-peak **3,635**, servable off-peak house load (< 2.5 kW) **1,929**,
 serviceable total **5,564**. Reconciliation: the §5 periods chart's non-SOP total reads
 **7,657 kWh** (from `report_data.json`, off-peak + on-peak) against **7,658** here. Both
-now use the canonical period assignment including the eight bill-confirmed tariff holidays,
+now use the canonical period assignment including the eight tariff holidays,
 so the ~40 kWh convention gap that used to separate them is closed and the 1 kWh residual is
 independent rounding of the same quantity. `analysis/test_report_consistency.py` asserts the
 two stay within 1 kWh of each other.
@@ -3641,7 +3640,7 @@ byte-identical; this script never imports `deep_analyses.py`).
 | Escalation | Uniform(0%, 12%) | **Estimated.** `data/tou_spread.json`'s `battery.uniform_ladder` bounding range (3/5/8/12%); the escalation trend itself is "not determined" in that artifact, so this is a bounding scenario range, not a measured rate. Floor kept at the old model's 0%; ceiling asserted at build time to equal the ladder's own top scenario, so a future `tou_spread.json` regeneration cannot silently drift out of sync. |
 | Degradation (battery capacity fade) | Uniform(0.5%, 2.5%)/yr | Manufacturer (Powerwall 3) warranty degradation curve, unchanged from the old Monte Carlo. This is battery fade. The report does not determine the separate solar panel degradation rate; see index.html §9 and §3.26 below. |
 | Install cost | Uniform($12,500, $17,000) | **Assumed.** An installed-price range, the same bounds as the `deep_analyses.py` Monte Carlo (§3.5). No site quote exists (`data/package_results.json`, `site_constraints.connection_quote_present` false), and no committed source derives the two bounds. |
-| EV-behavior persistence | Beta(2,1) compliance fraction *c*, mean 0.667 | **Estimated.** Blends `battery_dispatch_policies.json`'s pre-behavior marginal (the published `pw3` save, *c*=0) and post-behavior marginal (`post_behavior.mid.battery_marginal`, *c*=1), the only two compliance points the pipeline computes. This is a modeled, not-yet-implemented change (§7 recommends it as a pending action, "do it this week"; this household has not sustained it), which is why the prior is the mild Beta(2,1) and not a more confident Beta(4,1). The mild skew toward *c*=1 reflects only the indirect evidence that ~86% of this household's EV charging already lands in favorable windows unshifted (1,883 of ~13,100 kWh/yr currently mis-timed, per `behavior_rebuild.py`'s own session detection). |
+| EV-behavior persistence | Beta(2,1) compliance fraction *c*, mean 0.667 | **Estimated.** Blends `battery_dispatch_policies.json`'s pre-behavior marginal (the published `pw3` save, *c*=0) and post-behavior marginal (`post_behavior.mid.battery_marginal`, *c*=1), the only two compliance points the pipeline computes. This is a modeled, not-yet-implemented change (§7 recommends it as a pending action, "do it this week"; this household has not sustained it), which is why the prior is the mild Beta(2,1) and not a more confident Beta(4,1). The mild skew toward *c*=1 reflects only the indirect evidence that ~86% of this household's EV charging already lands in favorable windows unshifted (1,883 of 13,706 kWh/yr outside super-off-peak, per `behavior_rebuild.py`'s own session detection). |
 | Soiling / production loss | Triangular(0, 0, lossB) | `data/soiling_results.json`'s two named, different scenarios, reframed relative to the observed baseline. That artifact is a record of the soiling study's own period, 2025-07-24 to 2026-07-23, which is not the model year; the two periods share 2025-11-26 to 2026-07-23. The Green Button `Generation` column is the model year's actual, already-soiled production, and scenario A (`scenario_A_this_years_evidence`) is the evidence of the soiling study's own period, so the observed data is treated as already embedding roughly scenario A's own loss, and scaling it down by scenario A's raw loss fraction would double-subtract that loss. `lossB` = the incremental further loss (as a fraction of measured annual generation) to reach `scenario_B_2024_cleaning_evidence`'s worse, dirtier rate, relative to that same observed baseline, never scenario B's raw loss applied on top of an already-reduced series. Converted into a battery-saving derate via a calibrated sensitivity (below). |
 | Round-trip efficiency (RTE) | Uniform(85%, 95%) | **Engineering estimate** around the Powerwall 3 nameplate 90% round-trip spec (`battery_dispatch_policies.py`'s `ETA = sqrt(0.90)`); no independent RTE measurement exists in this repo for this household. |
 | Production measurement spread | Normal(mean 1.0, sd ≈2.05%) | **Assumed sensitivity, not a measured error distribution** (`inputs.production_measurement_spread.stats.prod_sigma_status`). The sd is set to one number: the absolute relative difference between the PVOutput and Enphase full-year totals in `data/threeway_production_validation.csv` (365 days, ≈2.05%; the larger day-to-day relative std is ≈2.1%, and the artifact records both). One observed difference cannot estimate a standard deviation. It bounds the true production error only if the two series are independently sensed, and that is **not determined** (`stats.source_independence`): nothing in this repository establishes how the PVOutput series is acquired relative to the Enphase record, and a shared instrument hides a shared error. The CSV's `meter_derived` column is an arithmetic check, not an independent sensor, and this script does not read it. The draw is routed through the same calibrated generation-sensitivity as soiling (`soil_slope_loss`/`soil_slope_surplus`, below), never applied as a direct 1:1 multiplier on the dollar saving: a production-measurement discrepancy and a soiling-driven generation change are uncertainty about the identical physical quantity, so an equal-fraction change from either source must move the saving identically, provided it is on the same side. A shortfall from either source routes through `soil_slope_loss`; a surplus from either source routes through `soil_slope_surplus` (issue #89; the two are separate numbers because `scale_production()`'s loss/surplus reallocation is asymmetric by physical design). A 1:1 response would overstate this lever's swing roughly 1/`soil_slope`-fold. |
@@ -7040,8 +7039,9 @@ the aggressive 50% stretch).
 
 **6.5 Holiday handling — RESOLVED.** This section used to record a per-script inconsistency:
 the legacy ranking pair applied a holiday-as-weekend rule while the pipeline scripts used bare
-`weekday >= 5`. The bills settled it (`analysis/tou_audit.py` confirms all eight tariff
-holidays individually), the rule now lives in `rates.off_peak_day`/`period_at`, and every
+`weekday >= 5`. The bills distinguish the seven weekday holidays. July 4 fell on
+Saturday, so the weekend rule alone gives the same hours (§3.0). The rule now
+lives in `rates.off_peak_day`/`period_at`, and every
 pipeline script was migrated; `analysis/test_rates.py` and `analysis/test_scripts_runnable.py`
 guard against a private copy reappearing. Kept as a heading because other sections cite §6.5.
 

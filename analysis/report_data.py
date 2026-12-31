@@ -9,7 +9,7 @@ pre-correction dollars, and the paragraph above it explained a ~40 kWh gap that 
 longer existed. An artifact nobody can rebuild is an artifact nobody can trust.
 
 Basis. Everything here now comes from the canonical module. Day types come from
-rates.off_peak_day, so the eight bill-confirmed tariff holidays apply, and prices
+rates.off_peak_day, so the eight tariff holidays apply, and prices
 come from rates.allin / rates.energy / rates.credit. That resolves the old split
 where the charts ran on published table rates while every dollar in the prose ran
 on bill-derived ones.

@@ -968,7 +968,7 @@ if __name__ == "__main__":
            "servable_offpeak_house_kwh": round(float(imp0[_servable_off].sum()))}
     inp["serviceable_total_kwh"] = inp["onpeak_import_kwh"] + inp["servable_offpeak_house_kwh"]
     inp["note"] = ("canonical rates.period_at assignment, including the eight "
-                   "bill-confirmed tariff holidays as weekend days")
+                   "tariff holidays as weekend days")
     out["inputs"] = inp
     # charge_kw is BARE-UNIT 5 kW for the 13.5 kWh "pw3" config, WITH-EXPANSION
     # 8 kW for the 27 kWh "pw3x" (PW3 + 1 Expansion) config -- issue #40
