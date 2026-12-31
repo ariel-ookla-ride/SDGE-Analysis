@@ -68,7 +68,7 @@ def _read_night_floor_kw(path):
     """night_floor.median_kw out of the committed data/quiet_night_floor.json
     (issue #267). This is a MEASURED quantity -- quiet_night_floor.py's own
     per-night rule (1-5am median import power, whole night dropped once any
-    interval reaches its 2 kW exclusion gate, 43 of 365 nights kept) -- not a
+    interval reaches its 2 kW exclusion gate) -- not a
     literal typed into this file. It stands in for the EV-session house base
     below because it is the closest measured analogue available, not because
     it settles the question: no instrument on this house can separate the
@@ -408,8 +408,7 @@ out["wildcard"]=wildcard
 #     publishes. What that script prices is its OWN estimate of the load, not
 #     this block's: it applies an independently designed per-NIGHT rule (the
 #     1-5am median import power, a night dropped whole once any interval
-#     reaches its 2 kW gate, 43 of 365 nights kept) and reads 1.03 kW, against
-#     the 1.02 kW this per-INTERVAL rule reads (3-5am, Consumption <= 0.5 kWh
+#     reaches its 2 kW gate), distinct from the per-INTERVAL rule here (3-5am, Consumption <= 0.5 kWh
 #     per interval, 25th percentile). Two closely matching but SEPARATE
 #     measurements of one physical load -- not one load priced twice.
 #     Repricing here would mint a third, competing number for that load,
@@ -427,9 +426,9 @@ out["phantom"]={"baseload_kw":round(float(base_kw),2),
   "note":"25th-pct 3-5am non-EV draw (per-INTERVAL rule: Consumption <= 0.5 kWh "
          "per interval), ENERGY ONLY. The report prices the always-on load from "
          "data/quiet_night_floor.json (rates.py, two methods) -- a SEPARATE, "
-         "closely matching estimate of the same physical load under its own "
-         "per-NIGHT rule (1-5am median, whole night dropped at a 2 kW gate, 43 of "
-         "365 nights kept, 1.03 kW), not this block's baseload_kw priced"}
+         "estimate of the same physical load under its own per-NIGHT rule "
+         "(1-5am median, whole night dropped at a 2 kW gate). See night_floor "
+         "there for the measured median and the number of qualifying nights."}
 
 # ---------- 3. EV sessions ----------
 # Priced on THIS HOUSEHOLD'S plan, from the same PLAN_RATES table the wildcard
@@ -453,8 +452,8 @@ SOP_HOUSE={s:HOUSE_UDC[s]["sop"]+WFNBC+PCIA+HOUSE_CEA[s]["sop"] for s in ("S","W
 # real measurement, not a settled fact. The repo carries two measured floors,
 # both read on EV-free nights, and whether the house draws the same while the
 # charger runs is not determined by either: this script's own 3-5am
-# per-interval rule (base_kw above, 1.02 kW) and quiet_night_floor.json's
-# per-night rule (1.03 kW). This block uses the LATTER -- read via
+# per-interval rule (base_kw above) and quiet_night_floor.json's
+# per-night rule. This block uses the LATTER -- read via
 # _read_night_floor_kw, never hardcoded -- because it is the more carefully
 # designed of the two (a whole-night gate against a fixed exclusion
 # threshold, cross-priced two independent ways in quiet_night_floor.py and

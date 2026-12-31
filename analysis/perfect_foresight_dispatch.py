@@ -15,8 +15,8 @@ same EV-spillover exclusion (>=2.5 kW outside on-peak is never battery-served).
 This script computes the TRUE annual-bill-minimizing dispatch as a linear
 program, not a heuristic and not naive price arbitrage. The distinction
 matters: the bill is NOT a simple per-kWh price. `rates.bill_nem_monthly` nets
-import against export per (month, season, TOU-period) bucket -- 36 buckets
-across the year -- charging the bucket's NET position at the higher "energy"
+import against export per (month, season, TOU-period) bucket, charging
+the bucket's NET position at the higher "energy"
 rate if it lands positive, crediting it at the lower "credit" rate (no PCIA) if
 negative, and separately charges non-bypassable costs (NBC) on positive physical interval net regardless of netting. A naive optimizer that just chases the biggest
 per-interval price spread can genuinely produce a schedule that BILLS WORSE,
@@ -222,7 +222,7 @@ def ev_spillover_mask(imp0, p):
 
 
 _METHOD_EV = ("linear program minimizing the exact rates.bill_nem_monthly "
-              "objective (36 month/season/period netting buckets + NBC on "
+              "objective ({n_buckets} month/season/period netting buckets + NBC on "
               "positive physical interval net), solved via scipy.optimize.linprog (HiGHS), "
               "at identical capacity/power/efficiency/EV-exclusion "
               "constraints as battery_dispatch_policies.run_batt's published "
@@ -313,15 +313,12 @@ def load_canon(path, base_bill):
         "another household's published dispatch.")
 
 
-def method_note():
-    """The artifact's method string, stating the exclusion that ran. On an EV
-    household it is the string the artifact has always carried; on a no-EV
-    household it says outright that no EV-spillover exclusion applied, in
-    battery_dispatch_policies' own words, so the artifact cannot describe a
-    constraint the LP was not given."""
+def method_note(n_buckets):
+    """Describe the solved buckets and the exclusion that ran."""
+    method = _METHOD_EV.format(n_buckets=n_buckets)
     if br.EV_ANALYSIS:
-        return _METHOD_EV
-    return _METHOD_EV + "; " + ev_exclusion_note()
+        return method
+    return method + "; " + ev_exclusion_note()
 
 
 def _solve_lp(imp0, gen0, ev_spillover, bucket_idx, bucket_rates, cap, power_kw,
@@ -989,7 +986,7 @@ def main():
                        base_bill)
 
     out = {
-        "method": method_note(),
+        "method": method_note(info["n_buckets"]),
         "cap_kwh": CAP_KWH,
         "power_kw": POWER_KW,
         "charge_kw": CHARGE_KW,

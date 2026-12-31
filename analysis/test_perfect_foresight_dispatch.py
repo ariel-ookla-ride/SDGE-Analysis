@@ -1183,12 +1183,16 @@ def case_artifact_method_states_which_exclusion_ran():
     """The artifact's method string describes the exclusion. On a no-EV
     household it must say none ran; on an EV household it must keep the
     string the committed artifact carries."""
-    ev = _with_flag(True, pfd.method_note)
-    no_ev = _with_flag(False, pfd.method_note)
-    committed = json.loads(ARTIFACT.read_text())["method"] if ARTIFACT.exists() else ev
-    assert ev == committed, f"the EV household's method string changed: {ev!r}"
-    assert no_ev != ev and "household.has_ev is false" in no_ev, no_ev
-    return "method names the exclusion that ran: unchanged with an EV, explicit none without"
+    for count in (36, 39):
+        ev = _with_flag(True, lambda: pfd.method_note(count))
+        no_ev = _with_flag(False, lambda: pfd.method_note(count))
+        for note in (ev, no_ev):
+            assert f"({count} month/season/period netting buckets" in note, note
+        assert no_ev != ev and "household.has_ev is false" in no_ev, no_ev
+    if ARTIFACT.exists():
+        doc = json.loads(ARTIFACT.read_text())
+        assert doc["method"] == _with_flag(True, lambda: pfd.method_note(doc["lp_info"]["n_buckets"]))
+    return "method states the solved bucket count and the exclusion that ran"
 
 
 # ---------------------------------------------------------------------------

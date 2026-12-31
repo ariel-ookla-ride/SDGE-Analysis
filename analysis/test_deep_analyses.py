@@ -604,8 +604,7 @@ def case_deep_analyses_end_to_end_matches_hand_and_oracle_computations():
     # annual_cost_at_blend = annual_kwh x a hardcoded 0.20 $/kWh. The report's
     # price for the always-on load comes from data/quiet_night_floor.json,
     # through rates.py, two ways -- but that artifact prices its OWN per-NIGHT
-    # estimate of the load (1-5am median, whole night dropped at a 2 kW gate,
-    # 1.03 kW), not this per-INTERVAL block's baseload_kw.
+    # estimate of the load (1-5am median, whole night dropped at a 2 kW gate).
     assert not [k for k in ph if _MONEY_KEY.search(k)], (
         f"the phantom block published a dollar figure again: {ph}")
 
@@ -615,6 +614,8 @@ def case_deep_analyses_end_to_end_matches_hand_and_oracle_computations():
     # It is not: the two scripts run different extraction rules and land on
     # different figures. These fail if that wording comes back.
     note = ph["note"]
+    # The per-night sample belongs to its source, not this synthetic year's draw.
+    assert not re.search(r"\d+ of \d+ nights|\d+\.\d+ kW\b", note), note
     assert "quiet_night_floor.json" in note, (
         f"the phantom note must name where the load IS priced: {note}")
     assert "identical" not in note.lower(), (

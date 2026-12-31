@@ -1,5 +1,5 @@
 {
- "method": "linear program minimizing the exact rates.bill_nem_monthly objective (36 month/season/period netting buckets + NBC on positive physical interval net), solved via scipy.optimize.linprog (HiGHS), at identical capacity/power/efficiency/EV-exclusion constraints as battery_dispatch_policies.run_batt's published policy, with a cyclic (steady-state) SOC boundary",
+ "method": "linear program minimizing the exact rates.bill_nem_monthly objective (39 month/season/period netting buckets + NBC on positive physical interval net), solved via scipy.optimize.linprog (HiGHS), at identical capacity/power/efficiency/EV-exclusion constraints as battery_dispatch_policies.run_batt's published policy, with a cyclic (steady-state) SOC boundary",
  "cap_kwh": 13.5,
  "power_kw": 11.5,
  "charge_kw": 5.0,
