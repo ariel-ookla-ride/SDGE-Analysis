@@ -7184,7 +7184,7 @@ from the code:
 - **Local reproduction.** The real archive check in `test_scripts_runnable.py`
   compares 45 committed outputs from 39 generators byte for byte. Run it from the
   repository root with the private archive staged. The other two generators have
-  different outputs. `analyze.py` writes ignored files. For the seven bill files, run
+  different outputs. `analyze.py` writes ignored files. For the seven remaining outputs, run
   `./.venv/bin/python analysis/dry_run.py analysis/parse_bills.py --check`.
   CI has no private archive and skips the real-data comparison.
 
