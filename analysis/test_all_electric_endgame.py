@@ -803,6 +803,8 @@ def case_service_headroom_check_ampacity_never_passes_even_with_abundant_spare()
     assert result["ampacity_verdict"] == "not_determined", result
     assert result["spare_after_water_heater_a"]["conservative_basis"] > 900, result
     assert "no specific" in result["known_gap"].lower() or "not selected" in result["known_gap"].lower(), result
+    assert "summer" not in (result["basis"] + result["known_gap"]).lower(), result
+    assert "peak winter demand" in result["known_gap"], result
     return "abundant spare amperage still reports not_determined, never a false pass, because no heat-pump model is selected"
 
 
