@@ -1290,9 +1290,21 @@ def case_decision_depth_builders_render_common_basis_and_negative_allowances():
     for sid in ("large_13.5kwh_11.5kw", "large_27kwh_11.5kw", "battery_power_0.8kw"):
         assert sid in common
     equipment = rb._depth_equipment_rows()
-    assert equipment.count('<tr ') == 8 and "-$314" in equipment and "-$3,038" in equipment
+    study = rt._json("portable_solar_storage.json")["decision_support"]
+    candidates = study["candidate_allowances"]
+    assert equipment.count('<tr ') == len(candidates) == 8
+    negative = 0
+    for case in candidates:
+        row = equipment.split(f'data-candidate="{case["id"]}">', 1)[1].split('</tr>', 1)[0]
+        amounts = [case[h]["remaining_allowance_usd"] for h in ("five_year", "ten_year")]
+        negative += sum(value < 0 for value in amounts)
+        expected = [("-" if value < 0 else "") + f"${abs(value):,.0f}" for value in amounts]
+        assert re.findall(r'<td>([^<>]*)</td>', row)[3:5] == expected
+    assert negative >= 2
     monthly = rb._depth_monthly_rows()
-    assert monthly.count('<tr>') == 14 and "2025-07" in monthly and "2026-07" in monthly
+    months = list(study["operating_cases"][0]["monthly_savings_usd"])
+    assert re.findall(r'<tr><td>(\d{4}-\d{2})</td>', monthly) == months
+    assert monthly.count('<tr>') == len(months) + 1 and '<th>Annual sum</th>' in monthly
     evening = rb._depth_evening()
     for phrase in ("9.6 kWh", "13.02 kWh", "$7.05", "$5.64", "$4.06", "illustrative", "not an annual forecast"):
         assert phrase in evening, phrase
@@ -1310,7 +1322,8 @@ def case_decision_depth_refuses_corrupt_finance_months_and_track_basis():
         ("schema", lambda d: d.__setitem__("schema_version", 2)),
         ("nonfinite", lambda d: d['candidate_allowances'][0]['five_year'].__setitem__('remaining_allowance_usd', float('nan'))),
         ("budget", lambda d: d['candidate_allowances'][0]['five_year'].__setitem__('remaining_allowance_usd', 314.397012)),
-        ("monthly", lambda d: d['operating_cases'][0]['monthly_savings_usd'].__setitem__('2025-07', 1)),
+        ("monthly", lambda d: d['operating_cases'][0]['monthly_savings_usd'].__setitem__(
+            original['provenance']['window_start'][:7], 1)),
         ("track", lambda d: d['common_options'][-1]['cases'][0].__setitem__('scenario_id', 'battery_power_0.8kw')),
         ("missing home", lambda d: d['common_options'].pop()),
         ("duplicate", lambda d: d['candidate_allowances'].append(d['candidate_allowances'][0])),
@@ -1583,6 +1596,7 @@ def case_lifetime_rows_state_an_unreached_gross_cost_whose_shortfall_rounds_to_z
     dates = sorted(g["date"] for g in flat if g["reached"] and g.get("date"))
     doc["gross_recovery"].update(
         every_case_reaches_gross_cost=False,
+        smallest_margin_is_thin=min(g["margin_usd"] for g in flat) < doc["gross_recovery"]["thin_margin_usd"],
         margin_usd_min=min(g["margin_usd"] for g in flat),
         margin_usd_max=max(g["margin_usd"] for g in flat),
         crossing_date_earliest=dates[0], crossing_date_latest=dates[-1],
@@ -1632,9 +1646,14 @@ def case_tariff_stress_block_is_classified_data_and_the_page_carries_its_output(
     output = rb._s7_tariff_stress()
     page = (rt.ROOT / "index.html").read_text()
     assert output in page, "index.html does not carry the stress block as the builder renders it"
-    # The committed artifact, by this file's arithmetic: 289.60 - (-97.01) = 386.61 from
-    # the two displayed figures; the artifact's own unrounded difference prints 386.62.
-    assert "−$97.01. That is $386.62 below the $289.60 annual fixed charge" in output
+    # The producer computes the difference before rounding each figure to cents.
+    stress = rt._json("tou_structure_stress.json")
+    narrow = stress["scenarios"]["midday_sop_narrowed"]
+    balance = narrow["post_package_signed_balance_usd"]
+    gap = -narrow["post_package_balance_minus_fixed_charge_usd"]
+    fixed = stress["annual_fixed_charge_usd"]
+    assert balance < 0 and abs(fixed - balance - gap) <= 0.011
+    assert f"−${-balance:,.2f}. That is ${gap:,.2f} below the ${fixed:,.2f} annual fixed charge" in output
     assert output.count("<tr") == 5
     return "s7#11 is the one stress block, data-classified, and index.html carries its exact output"
 
