@@ -9,6 +9,7 @@
   "normalization_basis": "No measured plane-of-array irradiance exists anywhere in this repo -- a true weather-normalized Performance Ratio is NOT DETERMINED. Normalization actually used: (a) a deterministic Haurwitz clear-sky model for solar GEOMETRY (reused from analysis/soiling_analysis.py), (b) day-matched calendar-window comparison using each year's own measured data, which controls for the typical seasonal irradiance pattern without needing a raw irradiance series, and (c) an empirically fitted ambient-temperature sensitivity as a magnitude check (see temperature_sensitivity block). See GLOSSARY.md 'Performance ratio (PR)'.",
   "data_sources": [
    "data/bill_periods_electric.csv (bill ground truth)",
+   "data/soiling_production.csv (full rain-study year temperature check)",
    "data/pvoutput_daily.csv, data/enphase_daily_production.csv (2025-11-26..2026-11-25 daily production)",
    "data/pvoutput_yearly_2020-2025.csv (6-year annual production)",
    "data/weather_daily_tmean.csv (Open-Meteo daily mean temperature, same trailing year)",
@@ -196,10 +197,10 @@
   }
  },
  "temperature_sensitivity": {
-  "n_clear_days_used": 183,
+  "n_clear_days_used": 117,
   "window": [
    "2025-11-26",
-   "2026-11-25"
+   "2026-07-23"
   ],
   "regressors": [
    "intercept",
@@ -210,12 +211,35 @@
    "days_since_rain",
    "tmean_degF"
   ],
-  "coef_pct_change_per_degF": -0.1496,
-  "coef_pct_change_per_degC": -0.2692,
-  "t_stat": -3.681,
-  "p_value": 0.000309,
-  "dof": 176,
-  "basis": "OLS on log(clear-sky-normalized daily performance) over the one trailing year with both daily production AND daily ambient temperature (Open-Meteo, data/weather_daily_tmean.csv), controlling for calendar season (harmonics) and days-since-rain (soiling) the same way analysis/soiling_analysis.py's own regression does -- reused method (ols(), t_pvalue(), days_since_rain(), build_table(), flag_clear_days() are all imported read-only from that module), one added regressor.",
-  "caveat": "This is AMBIENT daily-MEAN temperature, not measured cell temperature, and the magnitude is smaller than the commonly cited manufacturer cell-temperature coefficient (~-0.35%/degC above 25degC STC) for exactly that reason -- ambient tmean damps the true midday cell-temperature swing. Same DIRECTION (negative), different magnitude scale; do not compare the two numbers as if they measured the same physical quantity. This regression uses the fixed daily study inputs. Other collected weather history needs aligned quality checks before use, so this is a magnitude check for the study year, not a correction applied to the multi-year degradation trend."
+  "coef_pct_change_per_degF": -0.0793,
+  "coef_pct_change_per_degC": -0.1427,
+  "t_stat": -1.44,
+  "p_value": 0.153,
+  "dof": 110,
+  "basis": "OLS on log(clear-sky-normalized daily performance) over the overlap of the study period, rain record, daily production and daily mean ambient temperature (Open-Meteo), controlling for calendar season (harmonics) and days-since-rain (soiling) the same way analysis/soiling_analysis.py's own regression does -- reused method (ols(), t_pvalue(), days_since_rain(), build_table(), flag_clear_days() are all imported read-only from that module), one added regressor.",
+  "caveat": "This fit uses daily mean ambient temperature, not measured cell temperature. It cannot establish the panel temperature coefficient (~-0.35%/degC above 25degC STC) or correct the multi-year trend."
+ },
+ "archived_temperature_check": {
+  "n_clear_days_used": 176,
+  "window": [
+   "2025-07-24",
+   "2026-07-23"
+  ],
+  "regressors": [
+   "intercept",
+   "sin(annual)",
+   "cos(annual)",
+   "sin(semiannual)",
+   "cos(semiannual)",
+   "days_since_rain",
+   "tmean_degF"
+  ],
+  "coef_pct_change_per_degF": -0.1173,
+  "coef_pct_change_per_degC": -0.2111,
+  "t_stat": -2.016,
+  "p_value": 0.0454,
+  "dof": 169,
+  "basis": "OLS on log(clear-sky-normalized daily performance) over the overlap of the study period, rain record, daily production and daily mean ambient temperature (Open-Meteo), controlling for calendar season (harmonics) and days-since-rain (soiling) the same way analysis/soiling_analysis.py's own regression does -- reused method (ols(), t_pvalue(), days_since_rain(), build_table(), flag_clear_days() are all imported read-only from that module), one added regressor.",
+  "caveat": "This fit uses daily mean ambient temperature, not measured cell temperature. It cannot establish the panel temperature coefficient (~-0.35%/degC above 25degC STC) or correct the multi-year trend."
  }
 }

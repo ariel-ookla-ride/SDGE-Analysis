@@ -269,6 +269,8 @@ def flag_clear_days(rows, half_window=10, frac=0.95, pctl=0.90):
 
 
 def days_since_rain(d, threshold=RAIN_CLEAN_MM, search_back=500):
+    if d > RAIN_END:
+        raise ValueError("date beyond the observed rainfall record")
     for k in range(1, search_back + 1):
         if precip_mm(d - timedelta(days=k)) >= threshold:
             return k

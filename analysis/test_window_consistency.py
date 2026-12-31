@@ -941,7 +941,10 @@ ARTIFACT_RULES = (
            SERIES(_S, _E), _WIN),
           ("degradation.single_event_soiling_source_period.event_date", NOT(),
            "the day of the 2024 panel cleaning"),
-          ("temperature_sensitivity.window", SERIES(_S, _E), _WIN))
+          ("archived_temperature_check.window", SERIES("<<soil.start|iso>>", "<<soil.end|iso>>"),
+           "the full rain-study year, kept separate from the model year"),
+          ("temperature_sensitivity.window", SERIES(_S, "<<soil.end|iso>>"),
+           "the model year through the last day of recorded rainfall"))
     + _in("lifetime_payback.json",
           ("basis", HAS("rolling <<days>> days ending <<end|iso>>",
                         "production before 2026-03-01"),
@@ -2012,7 +2015,7 @@ SITES = [
      "states the model window's day or interval count"),
     ('TECHNICAL.md', ' of <<intervals|comma>> intervals with simultaneous import',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', 'own clear-day sample, <<start|iso>>..<<end|iso>>\n(`temperature_sensitivity',
+    ('TECHNICAL.md', 'own clear-day sample, <<start|iso>>..<<soil.end|iso>>\n(`temperature_sensitivity',
      'states the model window'),
     ('TECHNICAL.md', 'extended before <<start|iso>> (`data/weather_daily_tmean.csv`',
      'names a model-window day'),

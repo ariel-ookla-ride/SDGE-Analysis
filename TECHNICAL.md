@@ -1002,8 +1002,8 @@ period is not the model year, 2025-11-26 to 2026-11-25. The precipitation record
 script ends on 2026-07-23, and `data/soiling_results.json` holds the result for the
 study's period. Every figure in this section is for that period.
 
-`data/soiling_production.csv` joins the daily PVOutput and Enphase records from commit
-`f95e238` by date. It preserves both kWh columns and excludes the Enphase total row.
+`data/soiling_production.csv` joins daily PVOutput and Enphase production with daily mean
+air temperature (degF) from commit `f95e238` by date. It preserves both kWh columns and excludes the Enphase total row.
 The generator checks for one row per study day. The reproduction check compares the
 result with the committed study byte for byte. A later study needs a matching rain
 record and a new set of rain events.
@@ -4125,25 +4125,24 @@ analysis.py`'s `clearsky_ghi_kwh_m2()` (never
    real, well-documented late-May/June "June gloom" marine layer, which the clear-sky
    model cannot see. The geometric fraction is still reported
    (`seasonal_fraction_clearsky_geometric`) for transparency, not blended in.
-3. An empirically fitted ambient-temperature sensitivity, not a manufacturer datasheet
-   coefficient asserted as fact: `temperature_sensitivity_block()` reuses
-   `soiling_analysis.
-py`'s own regression machinery (`ols()`, `t_pvalue()`, `days_since_rain()`,
-   `build_table()`, `flag_clear_days()`, all imported read-only) and adds Open-Meteo daily mean temperature (`data/weather_daily_tmean.csv`)
-as one more regressor alongside its existing seasonal harmonics and days-since-rain terms,
-on the model year's own clear-day sample, 2025-11-26..2026-11-25
-(`temperature_sensitivity.window`; 183 clear days, `n_clear_days_used`). That sample is
-not the soiling study's: `data/soiling_results.json` keeps its own period,
-2025-07-24..2026-07-23. Result: -0.150%/degF
-(-0.269%/degC), t=-3.68, p=0.0003, n=183, correctly signed (hotter ambient days show lower
-clear-sky-normalized output) and smaller in magnitude than the commonly cited manufacturer
-cell-temperature coefficient (~-0.35%/degC above 25degC STC) because ambient daily-mean
-temperature damps the true midday cell-temperature swing; the two numbers measure
-different physical quantities and are not directly comparable. This regression cannot be
+3. The temperature fit stops where the rain record ends. Treating later days as dry
+   distorts the estimate. `temperature_sensitivity_block()` adds Open-Meteo daily
+   mean air temperature to the seasonal harmonics and days since rain. It uses
+   `soiling_analysis.py` for the clear-day filter and regression (`build_table()`,
+   `flag_clear_days()`, `days_since_rain()`, `ols()`, `t_pvalue()`). It fits the model
+   year's own clear-day sample, 2025-11-26..2026-07-23
+(`temperature_sensitivity.window`; 117 clear days, `n_clear_days_used`). The estimate
+is -0.0793%/degF (-0.1427%/degC), t=-1.44, p=0.153. That falls short of the
+study's significance threshold (p < 0.10). This model-year fit cannot be
 extended before 2025-11-26 (`data/weather_daily_tmean.csv` and `data/pvoutput_daily.csv`
-both start on that date), so
-it is a magnitude check for the one year available, not a correction applied to the multi-year
-trend.
+both start on that date).
+
+The full-year check uses `data/soiling_production.csv` and keeps its own period, 2025-07-24..2026-07-23. Result
+for 176 clear days is -0.1173%/degF (-0.2111%/degC), t=-2.016, p=0.0454.
+Both estimates relate daily mean air temperature to clear-sky-normalized output.
+Daily means smooth out midday swings. The typical panel coefficient (~-0.35%/degC
+above 25degC STC) measures cell temperature effects, so the values are not directly
+comparable. Neither fit corrects the multi-year degradation trend.
 
 **Naive degradation trend and limits of attribution (AC2, AC6).**
 `degradation_block()` refits the 2021-2025
@@ -7074,7 +7073,7 @@ change to the method. No published figure depends on those digits.
 **6.7 What CI actually verifies, and what stays local-only (issue #44).** A green CI badge
 on a pull request is a claim about a specific, checkable set of properties, recorded here
 so the badge stops implying more coverage than it has. `analysis/test_scripts_runnable.py`
-classifies every generator into exactly one of three tiers, and the case-by-case tier
+places each of the 41 generators in one of two groups, and the case-by-case tier
 assignment (`CI_RUNNABLE` / `NEEDS_PRIVATE_ARCHIVE`, plus `VERIFIED_ELSEWHERE_IN_CI` for
 the second tier) is itself guarded
 (`case_every_generator_is_covered_by_one_of_the_two_tiers`,
@@ -7092,7 +7091,7 @@ from the code:
   this: 96-slot/DST-adjusted days, an EV session signature, a solar shape). **CI verifies
   their main computational path directly**, with no skip path at all
   (`case_the_ci_tier_cannot_skip`).
-- **`NEEDS_PRIVATE_ARCHIVE` (22 generators)** need an input that shared fixture cannot
+- **`NEEDS_PRIVATE_ARCHIVE` (25 generators)** need an input that shared fixture cannot
   supply (a bill-PDF corpus, a SAM-8760 pair, a monitoring production history, or a
   fail-closed tie-out against a real-year-derived committed artifact that a synthetic run
   must legitimately fail). Before issue #44, CI's only exercise of these was
@@ -7108,7 +7107,7 @@ from the code:
   fresh archive-free root (the real `analysis/` + the real committed `data/`, no
   `private/` anywhere) and runs every claimed case there, failing if any of them skips.
   The count as of this commit:
-  - **9 of 22 have computational coverage in CI**, each by its own dedicated test file whose
+  - **11 of 25 have computational coverage in CI**, each by its own dedicated test file whose
     claimed case that mechanical check confirmed runs to a pass with no private archive
     present:
     - `service_headroom.py` (`test_service_headroom.py`, pre-existing).
@@ -7133,7 +7132,11 @@ from the code:
       scenario matrix on synthetic inputs, with separate hand-computed physical and
       monthly billing cases. Real household loading, production reconciliation, and
       artifact byte reproduction remain local-only (§3.32).
-  - **13 of 22 lack this archive-free integration coverage.** Per generator, what was
+    - `portable_equipment.py` tests 22 scenarios, including paired comparisons,
+      charge limits, exports and the exclusion of free changes from hardware savings.
+    - `service_voltage.py` tests synthetic telemetry, the production model and
+      rejection of missing references and changed inputs.
+  - **14 of 25 lack this archive-free integration coverage.** Per generator, what was
     checked before concluding this:
     - `marginal_capacity_value.py` (issue #190) — **assessed, not attempted.** It needs
       both SAM 8760 exports and the raw Green Button file to derive the hourly production
@@ -7172,19 +7175,18 @@ from the code:
       qualitatively different fixture-building effort than a synthetic Green Button export
       or a promoted JSON artifact. **Believed disproportionate effort relative to this
       issue's scope; not attempted.**
+    - `nbc_bill_reconciliation.py` compares interval data with printed bill quantities.
     - `quiet_night_floor.py`, `threeway_production_validation.py`,
       `heat_pump_conversion.py`, and `all_electric_endgame.py` also sit in
       `NEEDS_PRIVATE_ARCHIVE` without a `VERIFIED_ELSEWHERE_IN_CI` entry. They need
       SAM/monitoring or gas inputs and their derived evidence. The portable study's
       integration does not establish archive-free coverage for those generators.
-- **The real-archive byte-tie-out itself** (`case_generators_run_on_the_real_archive`:
-  every `NEEDS_PRIVATE_ARCHIVE` and `CI_RUNNABLE` generator reproduces its committed
-  artifact byte-for-byte against the actual private data) is **local-only**: CI runners
-  never have `private/`, so this case always skips there. It is the strongest single check
-  in the suite (it is literally the CLAUDE.md §9 regeneration gate folded in) and must be
-  run manually (`./.venv/bin/python analysis/test_scripts_runnable.py` from the
-  `private/verify` sandbox, or from a checkout with `private/` staged) before trusting a
-  change to any generator.
+- **Local reproduction.** The real archive check in `test_scripts_runnable.py`
+  compares 45 committed outputs from 39 generators byte for byte. Run it from the
+  repository root with the private archive staged. The other two generators have
+  different outputs. `analyze.py` writes ignored files. For the seven bill files, run
+  `./.venv/bin/python analysis/dry_run.py analysis/parse_bills.py --check`.
+  CI has no private archive and skips the real-data comparison.
 
 CI either runs a generator's real logic against real or fixture-shaped data, or says which
 generator it did not run and why. The "which generators are covered" claim is itself

@@ -1140,10 +1140,11 @@ EXEMPT = (
          r"<<dsgs_study_last_iso>>", 1, _DSGS_STUDY),
     (_G, r"on its own window of <<soil_first_iso>> to <<soil_last_iso>>", 1,
      _SOIL_STUDY),
-    # 27 places: 17 state the model window and 10 state the fixed electric or
+    # 26 places: 16 state the model window and 10 state the fixed electric or
     # gas audit, which covers the same days; an audit site owns each of the 10.
     (_T, r"<<model_first_iso>>(?: through | to |\.\.| \.\. | → )<<model_last_iso>>",
-     27, _METER_AND_AUDIT),
+     26, _METER_AND_AUDIT),
+    (_T, r"own clear-day sample, <<model_first_iso>>\.\.<<soil_last_iso>>", 1, _SOIL_STUDY),
     (_T, r"through <<model_last_iso>>, and comes to", 1, _MODEL_END),
     (_T, r"the margin on <<model_last_iso>> ranges from", 1, _MODEL_END),
     (_T, r"on <<model_last_iso>>, a margin of", 1, _MODEL_END),

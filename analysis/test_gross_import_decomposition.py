@@ -357,12 +357,31 @@ def case_degradation_reproduces_the_soiling_modules_own_validation_target():
 
 
 @case
-def case_temperature_sensitivity_is_negative_and_statistically_meaningful():
+def case_temperature_fit_stops_at_the_rain_boundary():
+    t = gi.temperature_sensitivity_block()
+    assert t["window"] == [str(max(gi.TRAILING_START, soil.RAIN_START)),
+                           str(min(gi.TRAILING_END, soil.RAIN_END))]
+    # Synthetic latitude changes the clear-day count.
+    assert 100 < t["n_clear_days_used"] <= (soil.RAIN_END - gi.TRAILING_START).days + 1, t
+    assert t["dof"] == t["n_clear_days_used"] - len(t["regressors"])
+    assert t["coef_pct_change_per_degF"] < 0 and t["p_value"] > 0.10, t
+    try:
+        soil.days_since_rain(soil.RAIN_END + dt.timedelta(days=1))
+    except ValueError as exc:
+        assert "rainfall record" in str(exc)
+    else:
+        raise AssertionError("unknown rain was counted as a dry day")
+    return "only clear days with recorded rainfall enter the partial-year fit"
+
+
+@case
+def case_archived_full_year_temperature_fit_is_negative_and_statistically_meaningful():
     """AC1's weather-normalization magnitude check: hotter ambient days should
     show LOWER clear-sky-normalized performance (physically expected sign),
     fitted from real data, not asserted from a datasheet."""
-    t = gi.temperature_sensitivity_block()
-    assert t["n_clear_days_used"] > 100, t["n_clear_days_used"]
+    t = gi.archived_temperature_check()
+    assert t["window"] == [str(soil.RAIN_START), str(soil.RAIN_END)]
+    assert t["n_clear_days_used"] > 100, t
     assert t["coef_pct_change_per_degF"] < 0, t["coef_pct_change_per_degF"]
     assert t["p_value"] < 0.10, f"temperature coefficient not significant at p<0.10: {t['p_value']}"
     assert abs(t["coef_pct_change_per_degC"]) > abs(t["coef_pct_change_per_degF"]), (

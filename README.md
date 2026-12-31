@@ -309,7 +309,7 @@ schema and pipeline in depth.
 | `data/behavior_rebuild.json` | Session-based EV/behavior shift scenarios + battery-after-behavior marginals. The scenarios are compliance scenarios: `scenario_assumptions` records that no trip deadline or vehicle availability is modeled, and gives the shift-delay diagnostics. `ev_shift_band_split` gives the moved kWh by source band and destination band, with the dollar share per band marked not determined. `high_power_intervals` counts the intervals at or above 2.5 kW by band beside the detected EV kWh; that power test is what the battery models exclude, and it is not the session detector |
 | `data/electric_bill_summary.csv` | De-identified per-period totals parsed from the 12 detailed electric bills |
 | `data/cleaning_study_daily.csv` | Multi-year daily production windows around the 2024 panel cleaning (diff-in-diff inputs) |
-| `data/soiling_production.csv` | Daily PVOutput and Enphase production matched to the archived rainfall record |
+| `data/soiling_production.csv` | Daily PVOutput and Enphase production and mean air temperature matched to the archived rainfall record |
 | `data/soiling_results.json` | Soiling/rain-recovery study results (rain events, regressions, annual economics), on the study's own window of 2025-07-24 to 2026-07-23 (`meta.window`), which is not the model year |
 | `data/carbon_results.json` | Grid-carbon timing results (CAISO hourly intensity, household footprint, EV-timing deltas) — the retired 4-day study, kept as a workpaper; its stored cost note predates the canonical-engine rebase (`TECHNICAL.md` §3.10) |
 | `data/carbon_fullyear_results.json` | Full-year carbon results: 360 of 365 days measured from CAISO, five days filled by month-hour-mean (the report's §13 carbon basis) |

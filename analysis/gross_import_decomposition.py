@@ -114,11 +114,8 @@ P26_END = dt.date(2026, 6, 26)
 TEMPLATE_START = dt.date(2026, 5, 25)
 TEMPLATE_END = dt.date(2026, 6, 25)
 
-# The trailing-year window analysis/soiling_analysis.py itself uses for its
-# daily production/weather record -- reused here for consistency, not
-# reinvented. Other collected history needs aligned quality checks before
-# it can support a different window.
-# It is the model window, set in ONE place: analysis/model_window.py.
+# Production uses the model year. The temperature fit also needs the
+# rain-gauge record and is limited to its overlap with that year.
 import model_window as MW  # noqa: E402
 
 
@@ -1164,13 +1161,32 @@ def degradation_block():
 # ---------------------------------------------------------------------------
 def temperature_sensitivity_block():
     pv = _sa.load_pvoutput(DATA / "pvoutput_daily.csv")
-    rows = _sa.flag_clear_days(_sa.build_table(pv, TRAILING_START, TRAILING_END))
-
     tw = pd.read_csv(DATA / "weather_daily_tmean.csv")
     tw.columns = ["date", "tmean_f"]
     tw["date"] = pd.to_datetime(tw["date"]).dt.date
     tmean_by_date = dict(zip(tw["date"], tw["tmean_f"]))
+    start, end = max(TRAILING_START, _sa.RAIN_START), min(TRAILING_END, _sa.RAIN_END)
+    if start > end:
+        raise SystemExit("temperature sensitivity needs rain observations in the model year")
+    return _fit_temperature(pv, tmean_by_date, start, end)
 
+
+def archived_temperature_check():
+    pv, tmean = {}, {}
+    with (DATA / "soiling_production.csv").open(newline="") as src:
+        for row in csv.DictReader(src):
+            day = dt.date.fromisoformat(row["date"])
+            if day != _sa.RAIN_START + dt.timedelta(days=len(pv)) or day > _sa.RAIN_END:
+                raise SystemExit("expected one temperature per rain-study day")
+            pv[day], tmean[day] = float(row["pvoutput_kwh"]), float(row["tmean_f"])
+    if _sa.RAIN_END not in tmean or not all(map(math.isfinite, tmean.values())):
+        raise SystemExit("incomplete rain-study temperature record")
+    return _fit_temperature(pv, tmean, _sa.RAIN_START, _sa.RAIN_END)
+
+
+def _fit_temperature(pv, tmean_by_date, start, end):
+    # Clip before the rolling clear-day filter so later days cannot affect the fit.
+    rows = _sa.flag_clear_days(_sa.build_table(pv, start, end))
     X, y = [], []
     for r in rows:
         if not r["clear"]:
@@ -1193,7 +1209,7 @@ def temperature_sensitivity_block():
 
     return {
         "n_clear_days_used": len(y),
-        "window": [str(TRAILING_START), str(TRAILING_END)],
+        "window": [str(start), str(end)],
         "regressors": ["intercept", "sin(annual)", "cos(annual)", "sin(semiannual)",
                       "cos(semiannual)", "days_since_rain", "tmean_degF"],
         "coef_pct_change_per_degF": round(pct_per_degf, 4),
@@ -1202,26 +1218,19 @@ def temperature_sensitivity_block():
         "p_value": float(f"{p:.3g}"),
         "dof": dof,
         "basis": (
-            "OLS on log(clear-sky-normalized daily performance) over the one "
-            "trailing year with both daily production AND daily ambient "
-            "temperature (Open-Meteo, data/weather_daily_tmean.csv), "
+            "OLS on log(clear-sky-normalized daily performance) over the "
+            "overlap of the study period, rain record, daily production and "
+            "daily mean ambient temperature (Open-Meteo), "
             "controlling for calendar season (harmonics) and days-since-rain "
             "(soiling) the same way analysis/soiling_analysis.py's own "
             "regression does -- reused method (ols(), t_pvalue(), "
             "days_since_rain(), build_table(), flag_clear_days() are all "
             "imported read-only from that module), one added regressor."),
         "caveat": (
-            "This is AMBIENT daily-MEAN temperature, not measured cell "
-            "temperature, and the magnitude is smaller than the commonly "
-            "cited manufacturer cell-temperature coefficient (~-0.35%/degC "
-            "above 25degC STC) for exactly that reason -- ambient tmean "
-            "damps the true midday cell-temperature swing. Same DIRECTION "
-            "(negative), different magnitude scale; do not compare the two "
-            "numbers as if they measured the same physical quantity. This "
-            "regression uses the fixed daily study inputs. Other collected "
-            "weather history needs aligned quality checks before use, so "
-            "this is a magnitude check for the study year, not a "
-            "correction applied to the multi-year degradation trend."),
+            "This fit uses daily mean ambient temperature, "
+            "not measured cell temperature. It cannot establish the panel "
+            "temperature coefficient (~-0.35%/degC above 25degC STC) or "
+            "correct the multi-year trend."),
     }
 
 
@@ -1263,6 +1272,7 @@ def build():
                 "ratio (PR)'."),
             "data_sources": [
                 "data/bill_periods_electric.csv (bill ground truth)",
+                "data/soiling_production.csv (full rain-study year temperature check)",
                 f"data/pvoutput_daily.csv, data/enphase_daily_production.csv ({MW.SPAN_COMPACT} daily production)",
                 "data/pvoutput_yearly_2020-2025.csv (6-year annual production)",
                 "data/weather_daily_tmean.csv (Open-Meteo daily mean temperature, same trailing year)",
@@ -1286,6 +1296,7 @@ def build():
         "ev_attribution": ev,
         "degradation": degradation,
         "temperature_sensitivity": temperature,
+        "archived_temperature_check": archived_temperature_check(),
     }
 
 
