@@ -342,7 +342,7 @@
   <div class="card"><div class="big">{{S0_FREE_WIN_CARD_FIGURE}}</div><div class="lbl">{{S0_FREE_WIN_CARD_LABEL}}. {{FREE_FIX_SCENARIO_LIMIT}}</div></div>
   <div class="card"><div class="big warn">{{BATTERY_PAYBACK_RANGE}}</div><div class="lbl">Modeled hardware-only battery payback before and after the free change, at an estimated price. {{BATTERY_SITE_LIMIT}} Price-aware controls need checks ({{BATTERY_PAYBACK_EVENING_ONLY}} evening-only on the load before the change)</div></div>
   <div class="card"><div class="big">{{PAYBACK_STATUS_SHORT}}</div><div class="lbl">{{PAYBACK_CARD_LABEL}}; modeled value {{SOLAR_ANNUAL_VALUE}}/yr</div></div>
-  <div class="card"><div class="big blue">{{CHEAP_WINDOW}}</div><div class="lbl">Weekday super-off-peak: {{SUPER_OFF_PEAK_RATE}} midday power, year-round. Move eligible flexible loads here when their schedules permit</div></div>
+  <div class="card"><div class="big blue">{{CHEAP_WINDOW}}</div><div class="lbl">Weekday super-off-peak costs {{SUPER_OFF_PEAK_RATE}} per kWh in summer. The same hours apply in winter at a higher price. Move flexible loads here when their schedules permit.</div></div>
 </div>
 
 </details>
@@ -545,7 +545,7 @@
 <p class="small" id="balcony-hourly-caption">Each point divides interval energy by elapsed hours for that season and local clock hour. Repeated daylight-saving hours count twice. The shaded band marks on-peak. Physical exports show energy leaving the meter; export-credit assumptions change dollars, not these physical curves.</p>
 <p class="small">Cheap-hour charging can increase imports while storage reduces expensive-hour imports. Battery discharge is not a net energy saving: charging also incurs losses and standby use. These post-free-change, generic-storage profiles use different controls and reserves from the current-behavior Powerwall chart.</p>
 <div class="chartbox"><canvas id="balcony-monthly-chart" height="110" role="img" aria-label="Matched monthly additional bill savings" aria-describedby="balcony-monthly-caption">The financial source table below gives monthly additional savings in dollars.</canvas></div>
-<p class="small" id="balcony-monthly-caption">Monthly savings equal the starting equipment's modeled bill minus the bill after the selected purchase. Both bills use frozen June 2026 rates. The two bars show separate extra-export-credit assumptions. Asterisks mark partial July buckets; neither bucket is annualized.</p>
+<p class="small" id="balcony-monthly-caption">Monthly savings equal the starting equipment's modeled bill minus the bill after the selected purchase. Both bills use frozen June 2026 rates. The two bars show separate extra-export-credit assumptions. Asterisks mark the partial first and last months; neither is annualized.</p>
 <div class="chartbox"><canvas id="balcony-payback" height="110" role="img" aria-label="Conditional simple payback at assumed complete incremental costs" aria-describedby="balcony-payback-caption">The financial source table below gives assumed complete costs and conditional simple paybacks.</canvas></div>
 <p class="small" id="balcony-payback-caption">Each point divides an assumed complete purchase cost by that purchase's own first-year bill saving. The cost excludes home storage already in the starting case. Simple payback omits discounting, later savings decline and unknown ownership costs. A long ratio does not establish service life.</p>
 <noscript><p>The charts need JavaScript. The source tables remain readable below for the default summer case, without home storage. The joint-result and complete-cost tables cover the other purchase cases.</p></noscript>
@@ -672,8 +672,8 @@
 </table>
 <p>These budgets use five percent real discount, one percent annual savings decline, and zero real tariff escalation. Annual fees apply at each year end; service applies only inside the horizon. Costs consume the allowance for installation. Backup value and program revenue stay separate.</p>
 </details>
-<details id="balcony-monthly"><summary>Supporting operation: monthly savings and both partial Julys</summary>
-<p>The endpoints are partial calendar months. Neither July bucket is annualized. Each column sums to its annual model result before display rounding. Summer means the tariff's June through October months; the remaining months form winter.</p>
+<details id="balcony-monthly"><summary>Supporting operation: monthly savings and both partial months</summary>
+<p>The endpoints are partial calendar months. Neither one is annualized. Each column sums to its annual model result before display rounding. Summer means the tariff's June through October months; the remaining months form winter.</p>
 <table id="balcony-monthly-results">
 <thead><tr><th>Calendar month</th><th>Portable battery only</th><th>Panels + portable battery; no extra credit</th><th>Panels + portable battery; hypothetical credit</th><th>13.5 kWh home storage</th><th>13.5 kWh home storage + panels + portable battery; no extra credit</th></tr></thead>
 <tbody>

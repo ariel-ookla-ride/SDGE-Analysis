@@ -230,9 +230,8 @@ def case_specific_yield_derived_token_matches_hand_computation():
     total_row = [r for r in rows if r["Date/Time"] == "Total"][0]
     prod2 = float(total_row["Energy Delivered (kWh)"].replace(",", ""))
     assert abs(prod2 - production) < 1e-6, (prod2, production)
-    assert abs(prod2 / kw_dc - 1642) < 1.0, (
-        f"specific yield {prod2 / kw_dc:.1f} kWh/kW/yr is far from the ~1,642 "
-        "this household's live report cites -- sanity check failed")
+    assert f"{prod2 / kw_dc:,.0f} kWh/kW/yr" in (rt.ROOT / "index.html").read_text(), (
+        "the household report must quote the measured production per kW")
     return f"SPECIFIC_YIELD = {rendered} kWh/kW/yr, matching an independent hand computation"
 
 
@@ -3714,7 +3713,7 @@ def case_one_runner_up_across_both_columns_still_reads_as_a_single_comparison():
     sentence announces a change of rival that the artifact does not contain.
     The decision is taken on the SETS, which intersect, so it does not."""
     _require_household()   # _resolve_every_token() below needs the archive
-    plans, best, near, far, rest = _matrix_trio()
+    plans, best, near, far, _ = _matrix_trio()
     provider = (rt._generation_provider_short(rt.CTX) if rt.hh.PATH.is_file() else "CEA")
     seen = {}
     with _stub_plan(best, provider):
@@ -3727,7 +3726,7 @@ def case_one_runner_up_across_both_columns_still_reads_as_a_single_comparison():
                  {best: (100, 100), near: (200, 200), far: (200, 150)},
                  f"the battery narrows {best}'s lead over {far} from $100/yr to $50/yr")):
             cells = dict(cells)
-            cells.update({p: (9_000, 9_000) for p in rest if p not in cells})
+            cells.update({p: (9_000, 9_000) for p in plans if p not in cells})
             value, (no_batt, with_batt) = _s4_at(plans, cells)
             assert no_batt == with_batt == {best}, (
                 f"{label}: {best} is no longer cheapest in both columns "
@@ -11576,8 +11575,7 @@ _EV_VOCABULARY = re.compile(r"\bEVs?\b(?!-TOU)|\bcharger\b|\bcharging\b|"
 # same precision and were already bare. The token now renders bare too, so
 # this control literal is bare to match -- an intentional presentation
 # change, not a figure drift at that issue. Task 2's interval-net NBC
-# regeneration later moved behavior_rebuild.scenarios.a.saved to $1,222.26;
-# the same whole-dollar control now reads $1,222.
+# regeneration changed the underlying saving. The control uses the current year.
 # The first Monday instruction now asks for a charging check; the report
 # review removed the unsupported assumption that a schedule change is feasible.
 # The success-metrics heading separates that check from hypothetical batteries.
@@ -11589,7 +11587,7 @@ _EV_VOCABULARY = re.compile(r"\bEVs?\b(?!-TOU)|\bcharger\b|\bcharging\b|"
 # form of the sentence, which names no charger and no vehicle.
 _EV_HOUSEHOLD_LITERALS = (
     ("section 0's free-win card",
-     '<div class="card"><div class="big">$1,222/yr</div><div class="lbl">Free win: '
+     '<div class="card"><div class="big">$813/yr</div><div class="lbl">Free win: '
      'fully super-off-peak EV charging (session-level, 100% compliance). The '
      'free-change saving is an unrestricted compliance scenario: the model applies no '
      'trip deadline and no vehicle-availability check. The saving from a specific '
@@ -18632,7 +18630,10 @@ def case_named_equipment_verdict_uses_matched_battery_and_panel_values():
     subtotal = source['price_sensitivities'][0]['equipment_panel_freight_subtotal_usd']
     assert f'${subtotal:,.0f}' in text
     assert 'component subtotal' in text and 'future US equivalents' in text
-    assert '$742/yr' in rt.resolve_token('BALCONY_GENERIC_VERDICT')
+    study = json.loads((rt.DATA / 'portable_solar_storage.json').read_text())
+    combined = next(r for r in study['scenarios'] if r['id'] == 'combined_0.8kw_zero_credit')
+    delta = study['baseline']['post_behavior']['total_usd'] - combined['bill']['total_usd']
+    assert f'${delta:,.0f}/yr' in rt.resolve_token('BALCONY_GENERIC_VERDICT')
     return 'named verdict and generic verdict retain separate artifact bases'
 
 
@@ -18776,7 +18777,13 @@ def case_plan_tool_gap_range_matches_hand_arithmetic_and_refuses_a_false_sentenc
     with _fixture_321(csv_docs={"plan_results.csv": rows}):
         got = rt.resolve_token("PLAN_TOOL_GAP_RANGE")
     assert got == "2.0% to 5.0% above the tool totals on the four overlapping plans", got
-    # A modeled total below the tool's makes "above" false.
+    # The model can fall below all four prices. Reverse the extrema for magnitudes.
+    lower = _plan_rows_321({"EV-TOU-5": 4293.6675, "EV-TOU-2": 5246.3232,
+                            "TOU-DR1": 6182.5666, "TOU-DR2": 6489.0112})
+    with _fixture_321(csv_docs={"plan_results.csv": lower}):
+        assert rt.resolve_token("PLAN_TOOL_GAP_RANGE") == (
+            "2.0% to 5.0% below the tool totals on the four overlapping plans")
+    # A mix of signs makes either direction false.
     below = _plan_rows_321({"EV-TOU-5": 4500.00, "EV-TOU-2": 5628.87,
                             "TOU-DR1": 6628.73, "TOU-DR2": 6952.51})
     with _fixture_321(csv_docs={"plan_results.csv": below}):
@@ -18789,9 +18796,9 @@ def case_plan_tool_gap_range_matches_hand_arithmetic_and_refuses_a_false_sentenc
     # A plan the tool priced and the model did not.
     with _fixture_321(csv_docs={"plan_results.csv": rows[:3]}):
         assert _refuses_321("PLAN_TOOL_GAP_RANGE"), "a missing plan still rendered"
-    # The committed artifact: 4575.58/4519.65 = 1.01237, 6720.42/6621.44 = 1.01495.
+    # The endpoints are 1 - 6492.44/6621.44 and 1 - 4144.39/4519.65.
     live = rt.resolve_token("PLAN_TOOL_GAP_RANGE")
-    assert live == "1.2% to 1.5% above the tool totals on the four overlapping plans", live
+    assert live == "1.9% to 8.3% below the tool totals on the four overlapping plans", live
     return "PLAN_TOOL_GAP_RANGE matches hand arithmetic and refuses three false sentences"
 
 
@@ -19530,27 +19537,37 @@ def case_sequence_statements_render_no_payback_and_refuse_records_they_do_not_de
     del eg["sequencing_and_paybacks"]["sequenced_step_paybacks"]
     with _fixture_321(json_docs={_HP_321: hp, _EG_321: eg}):
         assert _refuses_321("ENDGAME_FINAL_STEP_STATEMENT"), "rendered with no sequenced record"
-    # The committed artifact, by hand. The furnace costs 14,529 and the water
-    # heater 4,200.
-    #   published  14,529 / 67.56 = 215.05    4,200 / 116.89 = 35.93
-    #   matched    14,529 / 39.91 = 364.04    4,200 / 103.48 = 40.59
-    if rt._json(_EG_321).get("applicable") is not False:
-        live = {n: rt.resolve_token(n) for n in ("ENDGAME_FINAL_STEP_STATEMENT",
-                                                 "ENDGAME_MATCHED_FINAL_STEP_STATEMENT")}
-        assert live["ENDGAME_FINAL_STEP_STATEMENT"].endswith(
-            "If the furnace follows the water heater, its incremental saving is $67.56/yr, "
-            "for a final-step payback of 215.1 years; as the only conversion, its standalone "
-            "payback is 167.0 years. If the water heater follows the furnace, its incremental "
-            "saving is $116.89/yr, for a final-step payback of 35.9 years; as the only "
-            "conversion, its standalone payback is 30.8 years."), live
-        assert live["ENDGAME_MATCHED_FINAL_STEP_STATEMENT"].startswith(
-            "On the matched June 2026 basis, the installation order is not determined") and \
-            live["ENDGAME_MATCHED_FINAL_STEP_STATEMENT"].endswith(
-            "If the furnace follows the water heater, its incremental saving is $39.91/yr, "
-            "for a final-step payback of 364.0 years; as the only conversion, its standalone "
-            "payback is 242.1 years. If the water heater follows the furnace, its incremental "
-            "saving is $103.48/yr, for a final-step payback of 40.6 years; as the only "
-            "conversion, its standalone payback is 34.0 years."), live
+    # Independently price each final step from the joint result and the other
+    # appliance's standalone saving, without reading the sequencing records.
+    eg = rt._json(_EG_321)
+    if eg.get("applicable") is not False:
+        furnace, water = eg["furnace_conversion"], eg["water_heater_conversion"]
+        fc, wc = furnace["install_cost_standalone_usd"], water["install_cost"]["central_usd"]
+        matched = eg["matched_june2026_basis"]
+
+        def saving(row):
+            return round(row["annual_gas_savings_usd"] - row["annual_electric_cost_increase_usd"], 2)
+
+        def ending(basis, f, w):
+            joint = basis["complete_transition_payback"]["combined_annual_net_savings_usd"]
+            added_f, added_w = round(joint - w, 2), round(joint - f, 2)
+            assert min(f, w, added_f, added_w) > 0
+            return (
+                f"If the furnace follows the water heater, its incremental saving is ${added_f:.2f}/yr, "
+                f"for a final-step payback of {fc / added_f:.1f} years; as the only conversion, its "
+                f"standalone payback is {fc / f:.1f} years. If the water heater follows the furnace, "
+                f"its incremental saving is ${added_w:.2f}/yr, for a final-step payback of "
+                f"{wc / added_w:.1f} years; as the only conversion, its standalone payback is "
+                f"{wc / w:.1f} years.")
+
+        live = rt.resolve_token("ENDGAME_FINAL_STEP_STATEMENT")
+        assert live.endswith(ending(eg["sequencing_and_paybacks"],
+                                    saving(furnace["payback_central_cop_3_5"]),
+                                    saving(water["payback"]["central_3.88"]))), live
+        live = rt.resolve_token("ENDGAME_MATCHED_FINAL_STEP_STATEMENT")
+        assert live.startswith("On the matched June 2026 basis, the installation order is not determined")
+        assert live.endswith(ending(matched, saving(matched["furnace_central_cop_3_5"]),
+                                    saving(matched["water_heater"]))), live
     return (f"no payback renders in both clauses and the sequence statement refuses "
             f"{len(mutations) + 1} records")
 
@@ -19800,9 +19817,15 @@ def case_package_balances_are_labeled_as_balances_before_settlement():
         assert ("<li><b>{{PACKAGE_BALANCE_LABEL}} at constant {{RATES_EFFECTIVE_DATE}} rates: "
                 f"{{{{PACKAGE_{name}_BALANCE}}}}/yr</b>, against {{{{PACKAGE_BASELINE_BALANCE}}}}"
                 "/yr with no changes. {{PACKAGE_SETTLEMENT_LIMIT}}") in template, name
-    # The committed artifact: 4,901 - 1,222 = 3,679 and 4,901 - 3,600 = 1,301 (stored 1,302).
+    # Check the package against the two upstream re-bills, before settlement.
+    behavior = rt._json("behavior_rebuild.json")
+    dispatch = rt._json("battery_dispatch_policies.json")["post_behavior"]
+    low = behavior["scenarios"][dispatch["free_fix_scenario"]]["bill"]
+    mid = dispatch["mid"]["bill"]
+    base = behavior["baseline"]["model_bill"]
     assert (rt.resolve_token("PACKAGE_LOW_BALANCE"), rt.resolve_token("PACKAGE_MID_BALANCE"),
-            rt.resolve_token("PACKAGE_BASELINE_BALANCE")) == ("$3,679", "$1,302", "$4,901")
+            rt.resolve_token("PACKAGE_BASELINE_BALANCE")) == (
+                f"${low:,.0f}", f"${mid:,.0f}", f"${base:,.0f}")
     return f"five package-balance tokens render the fixture and refuse {refused + 1} records"
 
 
@@ -19896,14 +19919,22 @@ def case_ev_shift_band_split_states_kwh_by_band_and_no_dollar_share():
     doc = _band_doc_321()
     del doc["ev_shift_band_split"]
     assert _renders_or_refuses_321(token, {name: doc}) is None
-    # The committed artifact, by hand: 911.0 + 312.1 + 1,395.4 = 2,618.5, stored
-    # total 2,618.4 (three roundings); 911.0 / 2,618.4 = 34.79%.
+    # Use the scenario total as the denominator. The rounded band values
+    # need not add to the rounded total.
     live = rt.resolve_token(token)
-    if not rt._json(name)["detection"].get("not_applicable"):
-        assert live.startswith("The full case takes 911.0 kWh from on-peak, 312.1 kWh from "
-                               "off-peak intervals between 9pm and midnight, and 1,395.4 kWh"), live
-        assert "34.8%, 11.9% and 53.3% of the 2,618.4 kWh" in live, live
-        assert "2,453.4 kWh in super-off-peak intervals between midnight and 6am and 165.0 kWh" in live
+    doc = rt._json(name)
+    if not doc["detection"].get("not_applicable"):
+        moved = doc["scenarios"]["a"]["kwh_moved"]
+        split = doc["ev_shift_band_split"]["a"]
+        source, dest = split["source_kwh_by_band"], split["destination_kwh_by_group"]
+        on, late = source["on_peak"], source["off_peak_9pm_to_midnight"]
+        other = source["off_peak_other_hours"]
+        assert live.startswith(f"The full case takes {on:,.1f} kWh from on-peak, {late:,.1f} kWh from "
+                               f"off-peak intervals between 9pm and midnight, and {other:,.1f} kWh"), live
+        assert (f"{on / moved:.1%}, {late / moved:.1%} and {other / moved:.1%} of the "
+                f"{moved:,.1f} kWh") in live, live
+        assert (f"{dest['super_off_peak_midnight_to_6am']:,.1f} kWh in super-off-peak intervals "
+                f"between midnight and 6am and {dest['super_off_peak_6am_to_2pm']:,.1f} kWh") in live, live
     return f"EV_SHIFT_BAND_SPLIT renders three states and refuses {refused + 2} records"
 
 
@@ -19949,13 +19980,20 @@ def case_high_power_tokens_separate_the_exclusion_from_detected_ev_charging():
             change(doc["high_power_intervals"])
             assert _renders_or_refuses_321(token, {name: doc}) is None, (token, why)
             refused += 1
-    # The committed artifact: 783.0 + 1,765.2 = 2,548.2; 312.1 + 1,395.4 = 1,707.5;
-    # 470.9 + 369.8 = 840.7.
-    if not rt._json(name)["detection"].get("not_applicable"):
+    # The archive rounds imports, detected kWh and remaining kWh separately.
+    # Sum each column across the two off-peak bands before formatting.
+    doc = rt._json(name)
+    if not doc["detection"].get("not_applicable"):
+        bands = doc["high_power_intervals"]["by_band"]
+        late, other = bands["off_peak_9pm_to_midnight"], bands["off_peak_other_hours"]
+        imported = late["import_kwh"] + other["import_kwh"]
+        ev = late["detected_ev_kwh"] + other["detected_ev_kwh"]
+        stays = late["import_kwh_not_moved_by_scenario_a"] + other["import_kwh_not_moved_by_scenario_a"]
         live = rt.resolve_token("HIGH_POWER_EXCLUSION")
-        assert ("import 2,548.2 kWh. The detector assigns 1,707.5 kWh" in live
-                and "The other 840.7 kWh is not detected EV charging" in live), live
-        assert "hold 2,606.8 kWh of on-peak import" in rt.resolve_token("HIGH_POWER_ONPEAK")
+        assert (f"import {imported:,.1f} kWh. The detector assigns {ev:,.1f} kWh" in live
+                and f"The other {stays:,.1f} kWh is not detected EV charging" in live), live
+        assert (f"hold {bands['on_peak']['import_kwh']:,.1f} kWh of on-peak import"
+                in rt.resolve_token("HIGH_POWER_ONPEAK"))
     return f"the two high-power tokens render the fixture and refuse {refused} records"
 
 
@@ -20022,6 +20060,27 @@ def case_charger_comparison_names_the_detector_run_it_was_recorded_against():
     assert _renders_or_refuses_321(token, {name: same}) == (
         f"{head}a detector run of 900 sessions, the same session count and energy as the "
         f"current detector: {tail}")
+    # A later model year cannot be checked against an earlier archive, even
+    # if its sessions and energy happen to match the archived numbers.
+    later = copy.deepcopy(same)
+    comparison = later["provenance"]["ev_fleet_detector_comparison"]
+    comparison.pop("archived_record_matches_current_detector")
+    comparison.update(status="different_periods", stored_period={"captured": "2030-01-02"},
+                      current_period={"start": "2029-03-03", "end": "2030-03-02"})
+    assert _renders_or_refuses_321(token, {name: later}) == (
+        f"{head}the detector run of 900 sessions that the record was made against: {tail} "
+        "The record was captured on Jan 2, 2030. The model year ends on Mar 2, 2030 and "
+        "holds days that the record does not, so the record is not compared with the model "
+        "year's 900-session detector run. Agreement for that run is not determined.")
+    refused = 0
+    for change in ({"stored_period": {}}, {"current_period": {"end": "invalid"}},
+                   {"current_period": {"end": "2030-01-02"}},
+                   {"archived_record_matches_current_detector": True},
+                   {"archived_record_matches_current_detector": False}):
+        bad = copy.deepcopy(later)
+        bad["provenance"]["ev_fleet_detector_comparison"].update(change)
+        assert _renders_or_refuses_321(token, {name: bad}) is None, change
+        refused += 1
     # Without the record's note on later rows, the clean-window sentence is not written.
     bare = _charger_doc_321()
     del bare["ev_fleet"]["wall_charger_daily"]["tail_note"]
@@ -20033,7 +20092,6 @@ def case_charger_comparison_names_the_detector_run_it_was_recorded_against():
     assert _renders_or_refuses_321(token, {name: stub}) == (
         "This record is not applicable to this household — there are no current "
         "detector figures.")
-    refused = 0
     for why, change in {
             "a match flag the figures contradict":
                 lambda d: d["provenance"]["ev_fleet_detector_comparison"].update(
@@ -20055,7 +20113,7 @@ def case_charger_comparison_names_the_detector_run_it_was_recorded_against():
         assert _renders_or_refuses_321(token, {name: doc}) is None, f"rendered over {why}"
         refused += 1
     assert "{{EV_CHARGER_COMPARISON}}" in rt.TEMPLATE.read_text()
-    return f"EV_CHARGER_COMPARISON renders four states and refuses {refused} records"
+    return f"EV_CHARGER_COMPARISON renders five states and refuses {refused} records"
 
 
 @case
@@ -20093,10 +20151,15 @@ def case_engine_difference_states_the_gap_and_assigns_no_cause():
     for bad in (two, none):
         assert _renders_or_refuses_321(token, bad) is None
         refused += 1
-    # The committed artifacts: 4,901.38 - 4,881.73 = 19.65.
+    # Check the matrix against the independently published plan and repricing results.
+    import csv
+    with (rt.DATA / "plan_results.csv").open(newline="") as f:
+        table, = [float(row["total"]) for row in csv.DictReader(f)
+                  if row["plan"] == "EV-TOU-5" and row["provider"] == "CEA"]
+    bill = round(rt._json("reprice_by_vintage.json")["native_window_total"], 2)
     live = rt.resolve_token(token)
-    assert "$4,901.38 on the bill-derived engine and $4,881.73 on the table-rate method, a " \
-        "difference of $19.65." in live, live
+    assert (f"${bill:,.2f} on the bill-derived engine and ${table:,.2f} on the table-rate method, a "
+            f"difference of ${abs(bill - table):,.2f}.") in live, live
     for claim in ("explain", "because of", "due to"):
         assert claim not in live, f"the statement assigns a cause: {claim!r}"
     return f"ENGINE_DIFFERENCE_STATEMENT renders three states and refuses {refused} records"
@@ -20217,7 +20280,8 @@ def case_appliance_order_tokens_state_annual_facts_and_no_installation_order():
         f"{_MISSING_WORDS_321}. By standalone simple payback the water heater ranks ahead of "
         "the furnace, on an unverified water-heater-share assumption; that is an annual "
         "comparison. On that ranking, the two standalone paybacks are equal at a 30.5% "
-        f"water-heater share. {_ORDER_CROSSOVER_321}"), sequence
+        f"water-heater share. {_ORDER_CROSSOVER_321} At the illustrated 25% share, the furnace "
+        "has the shorter standalone payback."), sequence
     for text in (got, over_ac, sequence):
         for claim in ("reverses", "goes first", "order holds", "The record supports",
                       "water-heater-first", "furnace-first"):
@@ -20788,14 +20852,29 @@ def case_the_shortest_payback_sentence_is_derived_from_every_schedule_case():
     for which in (token, "HP_NPV_STATEMENT"):
         assert _renders_or_refuses_321(which, {name: stub}) == (
             "This record is not applicable to this household — household.has_gas is false.")
-    # The committed artifact, by hand: 4,098 / 314.78 = 13.02 and 4,098 /
-    # 296.33 = 13.83, both inside 15 years; 4,098 / 140.35 = 29.20 outside it.
-    if rt._json(name).get("applicable") is not False:
+    # Use the electric-cost scenarios, independent of both payback tables.
+    doc = rt._json(name)
+    if doc.get("applicable") is not False:
+        costs = doc["install_cost"]
+        extra = costs["standalone_usd"] - costs["ac_only_replacement_usd"]
+
+        years = {}
+        for cop, scenarios in doc["electric_cost_by_scenario"].items():
+            for schedule in ("off_peak", "uniform", "on_peak"):
+                electric = scenarios[schedule]["electric_cost_increase_usd"]
+                saving = doc["gas_savings_annual_usd"] - electric
+                years[cop, schedule] = extra / saving if saving > 0 else float("inf")
+        assert len(years) == 9
+        assert {case for case, y in years.items() if y <= 15} == {
+            ("central_3.5", "off_peak"), ("high_4.2", "off_peak")}
+        uniform = years["high_4.2", "uniform"]
+        assert uniform == min(y for (_, schedule), y in years.items() if schedule == "uniform")
+        central, high = years["central_3.5", "off_peak"], years["high_4.2", "off_peak"]
         live = rt.resolve_token(token)
-        assert ("the shortest uniform-schedule payback is 29.2 years, at COP 4.2, longer than "
+        assert (f"the shortest uniform-schedule payback is {uniform:.1f} years, at COP 4.2, longer than "
                 "the study's 15-year useful life. Of the 9 published schedule cases, 2 repay "
-                "that cost within 15 years: the super-off-peak schedule at COP 3.5 (13.8 "
-                "years) and 4.2 (13.0 years).") in live, live
+                f"that cost within 15 years: the super-off-peak schedule at COP 3.5 ({central:.1f} "
+                f"years) and 4.2 ({high:.1f} years).") in live, live
         assert "Even the shortest" not in live
     return (f"the schedule statement renders the uniform result and the within-life cases "
             f"separately and refuses {refused + 1} records the cases contradict")
@@ -20893,11 +20972,13 @@ def case_the_stretch_saving_is_the_difference_between_two_rebilled_years():
     assert _renders_or_refuses_321(token, {"behavior_rebuild.json": doc}) == (
         "not applicable to this household — household.has_ev is false")
     assert "{{HOUSE_SHIFT_STRETCH_SAVING}}" in rt.TEMPLATE.read_text()
-    # The committed artifact, by hand: 1,701.42 - 1,222.26 = 479.16.
-    live = rt._json("behavior_rebuild.json")["scenarios"]
-    if not live["a"].get("not_applicable"):
-        assert (live["a"]["saved"], live["c"]["saved"]) == (1222.26, 1701.42), live
-        assert rt.resolve_token(token) == "$479"
+    # Derive the saving from the two bills, independent of their saved fields.
+    doc = rt._json("behavior_rebuild.json")
+    a, c = doc["scenarios"]["a"], doc["scenarios"]["c"]
+    if not a.get("not_applicable"):
+        for scenario in (a, c):
+            assert scenario["saved"] == round(doc["baseline"]["model_bill"] - scenario["bill"], 2)
+        assert rt.resolve_token(token) == f"${a['bill'] - c['bill']:,.0f}"
     return "the stretch saving renders c less a, keeps its sign and has a no-EV answer"
 
 

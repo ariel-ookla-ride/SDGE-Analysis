@@ -516,7 +516,7 @@ def case_reports_the_tradeoff_numbers():
 #
 # The intensity source is the REAL, PUBLIC, committed data/caiso_hourly_
 # intensity.csv (aggregate CAISO grid data, not household-specific -- no
-# privacy concern, and its date range 2025-07-24..2026-07-23 already matches
+# privacy concern, and its model-year coverage already matches
 # WINDOW_END, so the synthetic house's calendar dates land inside its
 # coverage with no extra fixture work). The battery_dispatch_policies.json
 # tie-out is promoted from THIS run's own bp.run_batt/bp.billed computation
