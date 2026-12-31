@@ -46,7 +46,7 @@
    "payback_yr": 6.2,
    "npv10": 6973
   },
-  "basis": "ARCHIVED variant, not the published ladder: $14,500 installed, an archived $1,743/yr evening-only base saving (TECHNICAL.md section 3.8/3.11: a dated constant that the live pipeline does not reproduce. behavior_rebuild.py's own evening-only-dispatch-after-EV-behavior-shift marginal is $1,753/yr, not $1,743, and this is NOT battery_dispatch_policies.json's own, different, pw3.evening.save scenario, which has no EV-behavior shift applied first. The constant is frozen, not re-derived, so the ladder below does not move), 1%/yr capacity fade, 5% discount. The CURRENT published ladder (report section 13) is data/battery_dispatch_policies.json -> escalation_published_pw3_post_behavior, rebased on the post-behavior $2,339/yr marginal -- the two ladders disagree by design, not by drift; see TECHNICAL.md section 3.11."
+  "basis": "ARCHIVED variant, not the published ladder: $14,500 installed, an archived $1,743/yr evening-only base saving (TECHNICAL.md section 3.8/3.11: a dated constant that the live pipeline does not reproduce. For the current evening-only result after the EV shift see behavior_rebuild.json battery.marginal_after_scenario_a. battery_dispatch_policies.json pw3.evening.save has no EV shift applied first. The constant is frozen, not re-derived, so the ladder below does not move), 1%/yr capacity fade, 5% discount. The CURRENT published ladder (report section 13) is data/battery_dispatch_policies.json -> escalation_published_pw3_post_behavior, rebased on the post-behavior $2,339/yr marginal -- the two ladders disagree by design, not by drift; see TECHNICAL.md section 3.11."
  },
  "price_map": {
   "S_on": {

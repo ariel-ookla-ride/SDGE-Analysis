@@ -74,13 +74,9 @@ INPUT DISTRIBUTIONS AND THEIR EVIDENTIAL BASIS
    sustained -- an earlier draft of this docstring wrongly called it "already
    an OBSERVED, completed behavior" to justify a more confident Beta(4,1)
    prior (mean 0.8), which overstated what evidence actually supports. What IS real, if
-   indirect, evidence: this
-   household's OWN baseline (unshifted) Green Button record already shows
-   most EV charging lands in favorable windows without any intervention --
-   only 2,618 of ~13,100 kWh/yr of EV charging is currently mis-timed
-   (on-peak or daytime off-peak; see behavior_rebuild.py's own session
-   detection, reported in index.html §7), i.e. ~80% is already fine, so only
-   a MINORITY of sessions need to change. That weakly supports expecting
+   indirect, evidence: the share of detected EV energy that already falls
+   in super-off-peak hours (behavior_rebuild.json, detection). Energy shares
+   do not tell us how many sessions can move. They weakly support expecting
    better-than-a-coin-flip compliance for a low-effort, largely-already-
    adopted pattern, but is not proof the specific remaining shift will be
    sustained. Beta(2,1) (mean 0.667, mode 1.0) is a milder skew than the
@@ -440,9 +436,9 @@ EV_PERSIST_A, EV_PERSIST_B = 2.0, 1.0     # Beta(2,1) shape params
 # key free_fix_shift() itself returns, never by a locally re-derived flag.
 _SKEW_BASIS = {
     "a": ("the mild skew toward c=1 reflects only the indirect evidence that "
-          "~80% of this household's EV charging already lands in favorable "
-          "windows unshifted; the shift itself is not an observed, completed "
-          "behavior"),
+          "some EV energy already falls in super-off-peak hours (see the "
+          "detection block in behavior_rebuild.json). The shift itself is "
+          "not an observed, completed behavior"),
     "c": ("household.has_ev is false, so the c=1 endpoint is behavior scenario "
           "c -- moving a quarter of each day's flexible on-peak house load "
           "into super-off-peak hours, not rescheduling EV charging. No "

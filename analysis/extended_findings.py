@@ -545,8 +545,9 @@ out["nbt_2039"] = {
              "under NEM 2.0 (stored surplus displaces ~51-87c imports instead of "
              "earning 3-8c credits); a 2026 PW3's 10-yr warranty ends 2036, three "
              "years before expiry — sequencing risk is modest and NBT raises, not "
-             "lowers, its end-of-life value. NEM 2.0 transfers with the property "
-             "on sale (worth ~$1,772-2,268/yr to a buyer at current rates)."),
+             "lowers, its end-of-life value. See nem3_grandfathering.json "
+             "for this household's modeled NEM 2.0 value before settlement. "
+             "A buyer's savings depend on the buyer's load."),
 }
 
 # ---------- I. Tornado sensitivity on battery payback ------------------------

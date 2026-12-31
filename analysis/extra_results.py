@@ -36,22 +36,11 @@ one would erase a real historical comparison point and make the two files
 redundant, which is a worse outcome than the orphaned-generator problem this
 issue actually names.
 
-$1,743 is ITSELF now stale as a live quantity. TECHNICAL.md section 3.8 traces
-it precisely: it is an earlier value of behavior_rebuild.py's own "evening-only
-dispatch variant, retired as the published basis" -- a 13.5 kWh/11.5 kW/90%-RTE
-battery re-simulated on TOP OF the EV-behavior shift (scenario a), currently
-$1,753/yr "after behavior" ($135/yr of double-counting avoided from the raw
-$1,887/yr marginal). It is NOT battery_dispatch_policies.json's own
-pw3.evening.save ($1,720) -- that is a DIFFERENT scenario (evening-only
-WITHOUT the EV-behavior shift applied first) that only coincidentally sits
-close in value; conflating the two once already produced a wrong provenance
-claim here (adversarial review, issue #34, round 3). Recomputing escalation() from
-today's $1,753 would silently change the committed numbers AND contradict
-TECHNICAL.md's own still-published 7.8/7.3/6.8/6.2 figures, trading one
-undocumented disagreement for another. So $1,743 is frozen here as a DATED
-historical constant (RETIRED_EVENING_BASE_SAVE_USD below) -- the same "hardcode a
-superseded figure with an explicit provenance comment" pattern
-nem3_grandfathering.py's own `old_bracket` already uses for the SAME reason.
+The $1,743/yr input is an archived result for evening-only dispatch after
+the EV shift. See TECHNICAL.md §3.8 for its provenance. The current equivalent
+is behavior_rebuild.json's battery.marginal_after_scenario_a. The separate
+pw3.evening.save in battery_dispatch_policies.json prices evening dispatch
+BEFORE the shift. Neither replaces the archived input to this ladder.
 This generator changes NOTHING about the published numbers; it converts them
 from orphaned/hand-typed to reproducible from a documented, dated constant,
 and adds a `basis` field directly in the JSON (not just in TECHNICAL.md) so a
@@ -134,23 +123,13 @@ OUT = DATA / "extra_results.json"
 # rather than inventing a methodology this repo has no record of.
 FROZEN_KEYS = ("phantom", "price_map", "nbt", "cleaning", "trueup", "ev_fleet")
 
-# The RETIRED evening-only-dispatch base saving this ladder was seeded from
-# (TECHNICAL.md section 3.11, section 3.8) -- an earlier value of
-# behavior_rebuild.py's own evening-only-after-EV-behavior-shift marginal,
-# now $1,753, NOT battery_dispatch_policies.json's own, different,
-# pw3.evening.save scenario (see RETIRED_EVENING_BASE_SAVE_SOURCE below for
-# the full distinction). No longer reproducible from the live pipeline, so
-# this is a dated historical constant, not a live read, same as
-# nem3_grandfathering.py's own old_bracket constant and for the same reason:
-# recomputing from today's pipeline would silently change a number TECHNICAL.md
-# still quotes verbatim, trading one undocumented disagreement for another.
+# Preserve the retired ladder's original input across changes of model year.
 RETIRED_EVENING_BASE_SAVE_USD = 1743
 RETIRED_EVENING_BASE_SAVE_SOURCE = (
     "TECHNICAL.md section 3.8/3.11: a dated constant that the live pipeline "
-    "does not reproduce. behavior_rebuild.py's own "
-    "evening-only-dispatch-after-EV-behavior-shift marginal is $1,753/yr, "
-    "not $1,743, and this is NOT battery_dispatch_policies.json's own, "
-    "different, pw3.evening.save scenario, which has no EV-behavior shift "
+    "does not reproduce. For the current evening-only result after the EV "
+    "shift see behavior_rebuild.json battery.marginal_after_scenario_a. "
+    "battery_dispatch_policies.json pw3.evening.save has no EV shift "
     "applied first. The constant is frozen, not re-derived, so the ladder "
     "below does not move")
 

@@ -36,7 +36,7 @@
    "a": 2.0,
    "b": 1.0,
    "mean": 0.6666666666666666,
-   "evidential_basis": "estimated blend between battery_dispatch_policies.json's published pw3 save (no behavior, c=0) and post_behavior.mid.battery_marginal (full behavior, c=1) -- the only two compliance points the pipeline computes. This is a MODELED, not-yet-implemented change (the report recommends it as pending, not observed as sustained); the mild skew toward c=1 reflects only the indirect evidence that ~80% of this household's EV charging already lands in favorable windows unshifted; the shift itself is not an observed, completed behavior"
+   "evidential_basis": "estimated blend between battery_dispatch_policies.json's published pw3 save (no behavior, c=0) and post_behavior.mid.battery_marginal (full behavior, c=1) -- the only two compliance points the pipeline computes. This is a MODELED, not-yet-implemented change (the report recommends it as pending, not observed as sustained); the mild skew toward c=1 reflects only the indirect evidence that some EV energy already falls in super-off-peak hours (see the detection block in behavior_rebuild.json). The shift itself is not an observed, completed behavior"
   },
   "soiling_loss_fraction": {
    "dist": "Triangular",
