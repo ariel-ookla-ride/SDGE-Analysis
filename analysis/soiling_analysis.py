@@ -3,12 +3,12 @@
 Solar-panel soiling loss quantified from rain-recovery events.
 
 Array: 10.05 kW, SDG&E Coastal climate zone.
-Window analyzed: the model window, set in analysis/model_window.py.
+Window analyzed: the fixed year covered by the rain-event study.
 
 DATA PROVENANCE (all fetched or on-disk; nothing estimated):
-- Daily production: pvoutput_daily.csv (kWh) and enphase_daily_production.csv
-  (Enphase "Energy Delivered (kWh)"), on disk in this directory — both are
-  committed de-identified in data/ under the same names.
+- Daily production: data/soiling_production.csv, the two public daily series
+  from commit f95e238 joined by date. The current model year extends beyond
+  the gauge record. Missing rain observations cannot count as dry days.
 - Daily precipitation: NOAA/RCC ACIS web service (data.rcc-acis.org/StnData),
   a nearby coastal airport gauge (station ID withheld for privacy),
   fetched 2026-07-24 via web_fetch for 2024-01-01..2024-08-12,
@@ -34,7 +34,9 @@ import os
 from datetime import date, timedelta
 
 import household as hh
-import model_window as MW   # the model window, set in ONE place
+
+RAIN_START = date(2025, 7, 24)
+RAIN_END = date(2026, 7, 23)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Site latitude from the private intake file (cheatsheet id: site_latitude;
@@ -419,9 +421,18 @@ def cleaning_diff_in_diff(clean_date, daily, window_days=DID_WINDOW_DAYS):
 # 6. Main analysis
 # ---------------------------------------------------------------------------
 def main():
-    start, end = MW.START, MW.END
-    pv = load_pvoutput(os.path.join(HERE, "pvoutput_daily.csv"))
-    en = load_enphase(os.path.join(HERE, "enphase_daily_production.csv"))
+    start, end = RAIN_START, RAIN_END
+    pv, en = {}, {}
+    with open(os.path.join(_repo_root(), "data", "soiling_production.csv"), newline="") as src:
+        for row in csv.DictReader(src):
+            day = date.fromisoformat(row["date"])
+            if day != start + timedelta(days=len(pv)) or day > end:
+                raise SystemExit("soiling_production.csv: expected one row per rain-study day")
+            pv[day], en[day] = float(row["pvoutput_kwh"]), float(row["enphase_kwh"])
+            if not all(math.isfinite(v) and v >= 0 for v in (pv[day], en[day])):
+                raise SystemExit("soiling_production.csv: invalid daily production")
+    if end not in pv:
+        raise SystemExit("soiling_production.csv: incomplete rain-study year")
 
     results = {
         "meta": {

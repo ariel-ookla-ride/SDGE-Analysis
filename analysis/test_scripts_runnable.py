@@ -212,6 +212,7 @@ MANIFEST = {
 # whose seven artifacts (six bill CSVs plus bill_corpus_boundary.json) have their own
 # transactional gate and test suite.
 OWNS = {
+    "soiling_analysis.py":          [("cwd", "soiling_results.json")],
     "nbc_bill_reconciliation.py": [("data", "nbc_bill_reconciliation.json")],
     "service_voltage.py": [("data", "service_voltage.json")],
     "rates_history.py":             [("data", "rate_vintages.csv"),
@@ -554,7 +555,7 @@ NEEDS_PRIVATE_ARCHIVE = {
                               "the billing-history export"),
     "extended_findings.py": "the SAM 8760 exports (private/1-raw-data/enphase_sam8760_*.csv)",
     "lifetime_payback.py": "the SAM full-year export (samB.csv)",
-    "soiling_analysis.py": "the monitoring production history",
+    "soiling_analysis.py": "the site latitude for the rain study",
     "deep_analyses.py": "the SAM full-year export (samB.csv)",
     "battery_backup_sims.py": "the SAM full-year export (samB.csv)",
     "service_headroom.py": ("the SAM 8760 exports (the only independent gross-load "

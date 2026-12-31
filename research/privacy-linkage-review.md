@@ -6,7 +6,7 @@ This document reviews what the tracked files, read together, reveal about one ho
 and which outside records could link them to that household. It is a methods document. It
 changes no data and no generator.
 
-The review covers every tracked file under `data/` (65 files, `git ls-files data`), the
+The review covers every tracked file under `data/` (66 files, `git ls-files data`), the
 inlined `const D = {...}` block in `index.html`, the report prose, `README.md`,
 `TECHNICAL.md`, `GLOSSARY.md` and `household.example.yaml`. For each data file it records:
 
@@ -84,15 +84,16 @@ file. `tests` means the generator's own `analysis/test_<name>.py` suite.
 
 | File | Granularity | Exact dates | Reveals | Exact dates read by |
 |---|---|---|---|---|
-| `quiet_night_floor.json` | Nightly, 365 nights (`night_floor.daily_series`) | Yes, one row per night | `excluded_high_demand` flags each night whose 1–5 am load crossed 2 kW (322 of 365). The 43 unflagged nights are the nights with no high overnight load, which bounds nights without overnight charging. Also nightly median kW and within-night variation | `quiet_night_floor.py`, `report_tokens.py`, tests |
+| `quiet_night_floor.json` | Nightly, 365 nights (`night_floor.daily_series`) | Yes, one row per night | `excluded_high_demand` flags each night whose 1–5 am load crossed 2 kW (318 of 365). The 47 unflagged nights are the nights with no high overnight load, which bounds nights without overnight charging. Also nightly median kW and within-night variation | `quiet_night_floor.py`, `report_tokens.py`, tests |
 | `wall_charger_daily.csv` | Daily, 24 days | Yes | Charger energy per calendar day: which days a vehicle charged at home and how much | No script. Prose only (the Wall Connector paragraph of `index.html`, `TECHNICAL.md` §3.12c) |
-| `service_headroom.json` | 15-minute points | Yes, with clock time: 14 monthly peak timestamps, the annual peak timestamp, five intervals around it | Time of day of the largest household load in each month; load before and after the annual peak. Also panel rating, busbar, PV backfeed breaker, meter socket rating, space counts, charger kW | `service_headroom.py`, tests |
+| `service_headroom.json` | 15-minute points | Yes, with clock time: 13 monthly peak timestamps, the annual peak timestamp, five intervals around it | Time of day of the largest household load in each month; load before and after the annual peak. Also panel rating, busbar, PV backfeed breaker, meter socket rating, space counts, charger kW | `service_headroom.py`, tests |
 | `pvoutput_5min_sample.csv` | 5-minute, one day | Yes, one date, 288 clock times | Production power and temperature through one day | `service_headroom.py` (reads the file); `index.html` cites it |
-| `pvoutput_daily.csv` | Daily, 365 days | Yes | Daily production to 0.001 kWh | `soiling_analysis.py`, `threeway_production_validation.py`, `gross_import_decomposition.py`, `report_tokens.py` |
-| `enphase_daily_production.csv` | Daily, 365 days plus total | Yes | Daily production to 0.01 kWh from a second feed | `soiling_analysis.py`, `threeway_production_validation.py`, `marginal_capacity_value.py`, `gross_import_decomposition.py` |
+| `pvoutput_daily.csv` | Daily, 365 days | Yes | Daily production to 0.001 kWh | `threeway_production_validation.py`, `gross_import_decomposition.py`, `report_tokens.py` |
+| `enphase_daily_production.csv` | Daily, 365 days plus total | Yes | Daily production to 0.01 kWh from a second feed | `threeway_production_validation.py`, `marginal_capacity_value.py`, `gross_import_decomposition.py` |
 | `threeway_production_validation.csv` | Daily, 365 days | Yes | Three production series side by side, one derived from the revenue meter | `threeway_production_validation.py`, `uncertainty_propagation.py`, `marginal_capacity_value.py`, `service_headroom.py`, `portable_solar_storage.py` |
 | `cleaning_study_daily.csv` | Daily, 329 days, 2021–2025 | Yes | Daily production around one cleaning date in five years | `soiling_analysis.py`, `gross_import_decomposition.py`, `report_tokens.py`, `report_blocks.py` |
 | `cleaning_study_peaks_2024.csv` | Daily, 60 days | Yes | Daily peak watts around the cleaning | `report_tokens.py` |
+| `soiling_production.csv` | Daily, archived rain study | Yes | Both public production series joined by date. The overlap with the model year extends the available history and allows comparison across releases. | `soiling_analysis.py`, tests |
 | `soiling_results.json` | Events | Yes: cleaning date, rain-event start and end dates | The date the array was cleaned | `soiling_analysis.py`, `uncertainty_propagation.py`, `gross_import_decomposition.py` |
 | `service_voltage.json` | Daily coverage rows, 89 days; voltage distributions | Yes | Per-day sample counts for each collector (which days each device reported); service voltage percentiles by generation bin | `service_voltage.py`, tests |
 | `dsgs_vpp_backtest.json` | Event hours, 46 rows | Yes, date and hour | Modeled battery state and discharge in each event hour. The battery is hypothetical; the discharge is bounded by measured load in that hour | `dsgs_vpp_backtest.py`, tests |
