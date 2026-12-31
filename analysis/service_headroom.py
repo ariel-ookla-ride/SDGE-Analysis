@@ -8,7 +8,7 @@ or both -- and what happens if a battery inverter is added on top.
 NEC 220.87 (2020) lets an existing dwelling's calculated load be taken as the
 ACTUAL maximum demand times 125%, in place of a nameplate 220.82/220.83
 calculation, where its three conditions hold. Condition (1) is that the maximum
-demand data is available for a 1-YEAR period; this window is 395 days, so the
+demand data is available for a 1-YEAR period; this window spans 394 measured days, so the
 household qualifies under (1) itself. The 30-day continuously-recorded route
 often quoted as "the code minimum" is not condition (1) -- it is the EXCEPTION
 to it, the fallback where a year is not available, and it closes with "This

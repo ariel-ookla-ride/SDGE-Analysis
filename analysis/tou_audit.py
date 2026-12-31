@@ -442,14 +442,8 @@ def cell_pass(billed, rebuilt):
     return abs(rebuilt - billed) <= max(ABS_TOL_KWH, REL_TOL_CELL * abs(billed))
 
 
-def audit(intervals, billed, periods, hol, declared=None):
-    slots_by_day = collections.defaultdict(list)
-    energy_by_day = collections.defaultdict(float)
-    for d, hour, imp, exp in intervals:
-        slots_by_day[d].append(hour)
-        energy_by_day[d] += abs(imp) + abs(exp)
-    covered = set(slots_by_day)
-
+def measured_days(intervals):
+    covered = {d for d, _, _, _ in intervals}
     # A Green Button export's final day can be a placeholder carrying a full set
     # of zero-valued slots, so it passes the slot check while measuring nothing.
     # It is dropped from coverage rather than trusted, by the shared rule in
@@ -459,9 +453,19 @@ def audit(intervals, billed, periods, hol, declared=None):
     # nor an export is a data fault, not a quiet day.
     placeholder = IE.placeholder_final_day(
         (d, hour, (imp, exp)) for d, hour, imp, exp in intervals)
-    dropped_placeholder = placeholder is not None
-    if dropped_placeholder:
+    if placeholder is not None:
         covered.discard(placeholder)
+    return covered, placeholder
+
+
+def audit(intervals, billed, periods, hol, declared=None):
+    slots_by_day = collections.defaultdict(list)
+    energy_by_day = collections.defaultdict(float)
+    for d, hour, imp, exp in intervals:
+        slots_by_day[d].append(hour)
+        energy_by_day[d] += abs(imp) + abs(exp)
+    covered, placeholder = measured_days(intervals)
+    dropped_placeholder = placeholder is not None
     cov_start, cov_end = min(covered), max(covered)
 
     # Did the export deliver the range it declared? This is the only check that can
@@ -607,7 +611,7 @@ def refit_changeover(intervals, billed, periods, hol):
         return None
     ptext = target[0]
     start, end = parse_period(ptext)
-    covered = {d for d, _, _, _ in intervals}
+    covered, _ = measured_days(intervals)
     if start < min(covered) or end > max(covered):
         return None
     scores = []
@@ -872,7 +876,7 @@ def main():
     intervals = load_intervals(usage)
     billed, periods = load_billed(DATA / "bill_tou_detail.csv",
                                  DATA / "bill_periods_electric.csv")
-    covered = {d for d, _, _, _ in intervals}
+    covered, placeholder = measured_days(intervals)
     hol = holidays(range(min(covered).year, max(covered).year + 1))
 
     declared = read_declared_range(usage)
@@ -887,11 +891,7 @@ def main():
                      "interval_days": len(covered), "periods_audited": len(audited),
                      "periods_skipped": len(skipped), "audited": audited,
                      "skipped": skipped,
-                     # the same call, on the same intervals, that audit() made
-                     "placeholder_final_day_dropped": (
-                         lambda day: None if day is None else str(day))(
-                             IE.placeholder_final_day(
-                                 (d, hour, (imp, exp)) for d, hour, imp, exp in intervals)),
+                     "placeholder_final_day_dropped": str(placeholder) if placeholder else None,
                      "placeholder_rule": IE.RULE},
         "tolerance": {
             "bucket": f"max({ABS_TOL_KWH} kWh, {REL_TOL_CELL * 100}%)",

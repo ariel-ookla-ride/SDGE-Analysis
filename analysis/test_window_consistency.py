@@ -1270,6 +1270,8 @@ ARTIFACT_RULES = (
            "source of the meter-export span"),
           ("coverage.interval_end", EQ("<<export.end|iso>>"),
            "source of the meter-export span"),
+          ("coverage.interval_days", EQ("<<export.days>>"),
+           "measured export days exclude the all-zero placeholder"),
           ("coverage.placeholder_final_day_dropped", EQ("<<export.end+1|iso>>"),
            "the export's placeholder final day: the day after its last "
            "measured day, dropped by the shared rule"),

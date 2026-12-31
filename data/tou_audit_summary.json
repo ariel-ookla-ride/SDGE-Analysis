@@ -2,7 +2,7 @@
   "coverage": {
     "interval_start": "2025-11-02",
     "interval_end": "2026-11-30",
-    "interval_days": 395,
+    "interval_days": 394,
     "periods_audited": 12,
     "periods_skipped": 19,
     "audited": [

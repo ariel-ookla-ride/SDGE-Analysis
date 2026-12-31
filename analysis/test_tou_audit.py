@@ -777,6 +777,9 @@ def case_main_refuses_an_empty_audit_before_it_writes():
     real_audit = T.audit
     real_writer = T.write_artifacts
     intervals, billed, periods = _synthetic_corpus()
+    measured = {d for d, *_ in intervals}
+    placeholder = max(measured) + dt.timedelta(days=1)
+    intervals.extend(_day(placeholder, imp=0.0))
     wrote = []
     day = dt.date(2026, 4, 1)
     saved = {n: getattr(T, n) for n in
@@ -806,6 +809,10 @@ def case_main_refuses_an_empty_audit_before_it_writes():
                     with contextlib.redirect_stdout(quiet):
                         T.main()
                 assert len(wrote) == 1, wrote
+                coverage = wrote[0][1]["coverage"]
+                assert coverage["placeholder_final_day_dropped"] == str(placeholder)
+                assert coverage["interval_end"] == str(max(measured))
+                assert coverage["interval_days"] == len(measured), coverage
                 assert wrote[0][0] and list(wrote[0][0][0]) == list(T.ROW_FIELDS), \
                     "the positive control did not reach the write with real rows"
             finally:
