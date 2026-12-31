@@ -19,8 +19,11 @@ installed.
 Run from the repo root:  ./.venv/bin/python analysis/test_generate_report.py
 """
 import ast
+import calendar
+from collections import Counter
 import contextlib
 import csv
+import datetime as dt
 import io
 import json
 import pathlib
@@ -34,6 +37,7 @@ import suite_runner  # noqa: E402
 
 import generate_report as gr   # noqa: E402
 import llm_providers as lp     # noqa: E402
+import model_window as mw      # noqa: E402
 import prose_rhythm            # noqa: E402
 import report_blocks as rb     # noqa: E402
 import report_tokens as rt     # noqa: E402
@@ -1750,6 +1754,12 @@ def case_generated_output_carries_the_stress_table_and_the_ev_shift_diagnostics(
     a, b = (rebuild["scenario_assumptions"][k] for k in "ab")
     delay = a["shift_delay"]
     hours = delay["delay_hours_per_kwh"]
+    earlier = delay["kwh_placed_earlier_than_source"]
+    backward = delay["kwh_placed_by_backward_search"]
+    placement = ("It places no energy earlier than its source." if earlier == 0 else
+                 f"places {earlier:,.1f} kWh earlier than its source." if earlier == backward else
+                 f"places {earlier:,.1f} kWh earlier than its source; a backward search "
+                 f"from the end of the window places {backward:,.1f} kWh.")
     s9 = html[html.index('<h2 id="s9">'):html.index('<h2 id="s10">')]
     for sentence in (
             "it applies no trip deadline and no vehicle-availability check.",
@@ -1759,7 +1769,7 @@ def case_generated_output_carries_the_stress_table_and_the_ev_shift_diagnostics(
             f"and a maximum of {hours['max']:g}.",
             f"It places {delay['kwh_delayed_over_12h']:,.1f} kWh more than 12 hours later and "
             f"{delay['kwh_delayed_over_24h']:,.1f} kWh more than 24 hours later.",
-            f"places {delay['kwh_placed_earlier_than_source']:,.1f} kWh earlier than its source.",
+            placement,
             f"It selects {b['sessions_selected']} of the {b['sessions_detected']} sessions, and "
             f"{b['shift_delay']['pools_moved']} of them hold the "
             f"{b['shift_delay']['kwh_moved']:,.1f} kWh it moves."):
@@ -1786,11 +1796,12 @@ _ROUND_3_REGENERATED = (
     "EV shift destinations", "EV shift dollar share", "high-power exclusion",
     "high-power on-peak load", "expansion headroom",
     "grandfathering ratio is no amount at risk", "engine difference",
-    "archived charger comparison", "current detector agreement")
+    "archived charger comparison", "fleet record keeps its own period")
 
 
 @case
 def case_generated_output_carries_the_round_three_limits_and_figures():
+    import html as htmllib
     import test_report_consistency as trc
     html = _generated_html()
     wanted = dict(trc._round_3_expectations_321())
@@ -1806,7 +1817,9 @@ def case_generated_output_carries_the_round_three_limits_and_figures():
     assert not missing, f"test_report_consistency no longer builds {missing}"
     checked = 0
     for name in names:
-        assert wanted[name] in html, (
+        # The archive token escapes the apostrophe in "model year's".
+        expected = htmllib.escape(wanted[name]) if name == "fleet record keeps its own period" else wanted[name]
+        assert expected in html, (
             f"the regenerated page does not carry {name}: {wanted[name]!r}")
         checked += 1
     if endgame.get("applicable") is not False:
@@ -1822,7 +1835,6 @@ def case_generated_output_carries_the_round_three_limits_and_figures():
         # period kind, each rebuilt by test_report_consistency from the public
         # tables and carried here by a token in fixed markup.
         hp = json.loads((rt.ROOT / "data" / "heat_pump_conversion.json").read_text())
-        import html as htmllib
         for what, sentence in (trc._schedule_payback_expectations_321(hp)
                                + trc._gas_period_expectations_321()):
             assert htmllib.escape(sentence) in section, (
@@ -2088,8 +2100,11 @@ def case_balcony_projection_keeps_matched_bills_and_complete_cost_sources():
     study = json.loads((rt.ROOT / 'data' / 'portable_solar_storage.json').read_text())
     projection = gr.balcony_chart_projection(study)
     assert set(projection['home_storage']) == {'0', '13.5', '27'}
-    assert len(projection['months']) == 13
-    assert [m['id'] for m in projection['months'] if m['partial']] == ['2025-07', '2026-07']
+    dates = (mw.START + dt.timedelta(days=i) for i in range(mw.DAYS))
+    counts = Counter((d.year, d.month) for d in dates)
+    assert [(m['id'], m['partial']) for m in projection['months']] == [
+        (f'{y}-{m:02d}', days < calendar.monthrange(y, m)[1])
+        for (y, m), days in sorted(counts.items())]
     rows = {r['id']: r for r in study['scenarios']}
     financial = {r['scenario_id']: r for r in study['financial_sensitivities']['incremental_complete_cost_sensitivities']}
     for home, group in projection['home_storage'].items():
@@ -2111,7 +2126,10 @@ def case_balcony_projection_keeps_matched_bills_and_complete_cost_sources():
                     assert row['monthly_before_total_usd'][i] == before['monthly'][ym]['total_usd']
                     assert row['monthly_after_total_usd'][i] == after['monthly'][ym]['total_usd']
                     assert abs(row['monthly_savings_usd'][i] - (before['monthly'][ym]['total_usd'] - after['monthly'][ym]['total_usd'])) < 1e-10
-    assert projection['home_storage']['0']['purchases']['panels']['credited']['incremental_savings_usd'] == 473.761011
+    panels = projection['home_storage']['0']['purchases']['panels']['credited']
+    assert panels['scenario_id'] == 'pv_0.8kw_credited'
+    saving = study['baseline']['post_behavior']['total_usd'] - rows[panels['scenario_id']]['bill']['total_usd']
+    assert abs(panels['incremental_savings_usd'] - saving) < 2e-6
     assert projection['home_storage']['13.5']['hourly']['portable'] == 'home_13.5kwh_small_0.8kw_home_first'
     return 'matched balcony projections preserve source bills, credit cases, and complete-cost economics'
 
@@ -2123,8 +2141,9 @@ def case_balcony_projection_preserves_negative_and_null_economics():
     row = study['financial_sensitivities']['incremental_complete_cost_sensitivities'][0]
     row['incremental_savings_usd'] = -12
     row['cost_sensitivities'][0]['simple_payback_years'] = None
-    before = study['baseline']['post_behavior']['monthly']['2025-07']['total_usd']
-    next(r for r in study['scenarios'] if r['id'] == row['scenario_id'])['bill']['monthly']['2025-07']['total_usd'] = before + 12
+    first = mw.START.strftime('%Y-%m')
+    before = study['baseline']['post_behavior']['monthly'][first]['total_usd']
+    next(r for r in study['scenarios'] if r['id'] == row['scenario_id'])['bill']['monthly'][first]['total_usd'] = before + 12
     projected = gr.balcony_chart_projection(study)['home_storage']['0']['purchases']['panels']['credited']
     assert projected['incremental_savings_usd'] == -12
     assert projected['monthly_savings_usd'][0] == -12
