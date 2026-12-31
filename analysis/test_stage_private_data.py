@@ -414,6 +414,10 @@ def _synthetic_src(td, household_yaml_text, has_gas_bills_dir, with_venv=True):
     (raw / "Electric_15_Minute_test.csv").touch()
     (raw / "sdge-downloads-20261022").mkdir()
     (raw / "sdge-downloads-20261022" / "Electric_15_Minute_october.csv").write_bytes(b"October interval bytes\n")
+    # The DSGS backtest's own interval export (issue #325): one superseded
+    # export, staged only as private/verify/usage.dsgs-study.csv.
+    (raw / "superseded").mkdir()
+    (raw / "superseded" / "Electric_15_Minute_study.csv").write_bytes(b"DSGS study interval bytes\n")
     (raw / "enphase_sam8760_2025.csv").touch()
     (raw / "enphase_sam8760_2026.csv").touch()
     if has_gas_bills_dir:
@@ -1246,6 +1250,7 @@ def case_refuses_a_symlinked_file_the_copies_would_write_through():
     directory, and the nested bill PDF's target was in line to be overwritten."""
     planted_at = ("private/household.yaml",
                   "private/verify/usage.csv",
+                  "private/verify/usage.dsgs-study.csv",
                   "private/1-raw-data/gas.csv",
                   "private/1-raw-data/electric-bills/statement.pdf")
     for planted in planted_at:
@@ -1352,6 +1357,7 @@ def case_accepts_a_freshly_created_worktree_of_this_checkout():
                             "private/1-raw-data/gas.csv",
                             "private/1-raw-data/Electric_15_Minute_test.csv",
                             "private/verify/usage.csv",
+                            "private/verify/usage.dsgs-study.csv",
                             "private/verify/samA.csv",
                             "private/verify/samB.csv"):
                 assert required in staged, f"{required} missing from {staged}"
@@ -2755,6 +2761,7 @@ def case_refuses_a_hard_linked_output_file_the_copies_would_write_through():
     nothing."""
     planted_at = ("private/household.yaml",
                   "private/verify/usage.csv",
+                  "private/verify/usage.dsgs-study.csv",
                   "private/1-raw-data/gas.csv",
                   "private/1-raw-data/electric-bills/statement.pdf")
     for planted in planted_at:
@@ -2827,6 +2834,7 @@ def case_refuses_a_fifo_at_an_output_the_copies_would_write_through():
     pre-existing check and prove nothing."""
     planted_at = ("private/household.yaml",
                   "private/verify/usage.csv",
+                  "private/verify/usage.dsgs-study.csv",
                   "private/1-raw-data/gas.csv",
                   "private/1-raw-data/electric-bills/statement.pdf")
     for planted in planted_at:
@@ -4590,11 +4598,11 @@ def case_real_archive_stage_script_produces_every_required_path():
                         and not (dst / "private" / "1-raw-data" / name).exists():
                     missing.append(name)
             assert not missing, f"staged directory is missing: {missing}"
-            for verify_file in ("usage.csv", "samA.csv", "samB.csv"):
+            for verify_file in ("usage.csv", "usage.dsgs-study.csv", "samA.csv", "samB.csv"):
                 assert (dst / "private" / "verify" / verify_file).is_file(), verify_file
     return (f"a real run of stage-private-data.sh produced all "
            f"{len(referenced) - len(OPTIONAL_NOT_STAGED)} required private "
-           f"inputs plus the three private/verify sandbox copies")
+           f"inputs plus the four private/verify sandbox copies")
 
 
 _SERVICE_TELEMETRY_FILES = ("manifest.json", "meter.csv", "mirror.csv", "eagle.csv",
@@ -4967,6 +4975,150 @@ def case_nbc_archive_copy_failure_preserves_fresh_and_existing_destinations():
                 assert _NBC_ARCHIVE in log.read_text()
                 assert _content_snapshot(dst) == before, "failed NBC copy changed final archive bytes"
     return "an injected partial NBC copy failure preserves fresh and existing final archives"
+
+
+_DSGS_ARCHIVE = "superseded"
+_DSGS_STAGED = "usage.dsgs-study.csv"
+
+
+@case
+def case_dsgs_study_input_name_is_the_one_the_generator_and_the_census_read():
+    """Issue #325: dsgs_vpp_backtest.py reads its own interval export from the
+    working directory. The name is read from the generator and from the census,
+    never typed here, so a rename in either one fails this case."""
+    source = (ANALYSIS / "dsgs_vpp_backtest.py").read_text()
+    m = re.search(r'^STUDY_USAGE_CSV\s*=\s*"([^"]+)"', source, re.M)
+    assert m, "dsgs_vpp_backtest.py no longer declares STUDY_USAGE_CSV"
+    census = (ANALYSIS / "test_scripts_runnable.py").read_text()
+    c = re.search(r'"dsgs_vpp_backtest\.py":\s*\("([^"]+)"', census)
+    assert c, "test_scripts_runnable.py DEDICATED_INPUTS no longer lists dsgs_vpp_backtest.py"
+    assert m.group(1) == c.group(1) == _DSGS_STAGED, (m.group(1), c.group(1), _DSGS_STAGED)
+    script = SCRIPT.read_text()
+    assert f'"$_STAGE_VERIFY/{m.group(1)}"' in script, (
+        f"stage-private-data.sh does not stage private/verify/{m.group(1)}")
+    assert f'"$DST_REAL/private/verify/{m.group(1)}"' in script, (
+        f"private/verify/{m.group(1)} is written but is not in the destination leaf checks")
+    return (f"the generator, the census and the staging script agree on "
+            f"private/verify/{m.group(1)}, and its destination slot is checked before the write")
+
+
+@case
+def case_dsgs_study_export_stages_as_its_own_sandbox_copy_and_nothing_else():
+    for name in ("Electric_15_Minute_study.csv", "Electric_15_Minute_study export.csv",
+                 "Electric_15_Minute_study\nexport\n.csv"):
+        with tempfile.TemporaryDirectory() as td:
+            src = _synthetic_src(td, "household:\n  has_gas: false\n", False)
+            raw = src / "private" / "1-raw-data"
+            canonical = raw / "Electric_15_Minute_test.csv"
+            canonical.write_bytes(b"canonical interval bytes\n")
+            archive = raw / _DSGS_ARCHIVE
+            study = archive / name
+            next(archive.iterdir()).rename(study)
+            # Other superseded files are not inputs.
+            for extra in ("electric_billing_history.before.csv", "helper.py", ".hidden"):
+                (archive / extra).write_bytes(b"source extra\n")
+            (archive / "child").mkdir()
+            source_bytes = _content_snapshot(src)
+            with _linked_worktree(td) as dst:
+                for repeat in range(2):
+                    result = _run_script(src, dst, cwd=src, timeout=120)
+                    assert result.returncode == 0, result.stderr
+                    staged = dst / "private" / "verify" / _DSGS_STAGED
+                    usage = dst / "private" / "verify" / "usage.csv"
+                    assert staged.read_bytes() == b"DSGS study interval bytes\n"
+                    assert usage.read_bytes() == b"canonical interval bytes\n"
+                    assert not staged.is_symlink() and staged.stat().st_nlink == 1
+                    assert not os.path.samefile(staged, study)
+                    assert not (dst / "private" / "1-raw-data" / _DSGS_ARCHIVE).exists(), (
+                        "the superseded archive directory was copied into the destination")
+                    if repeat == 0:
+                        study.write_bytes(b"DSGS study interval bytes\n")
+            assert _content_snapshot(src) == source_bytes
+    return ("the superseded export lands only as private/verify/usage.dsgs-study.csv, with its own "
+            "bytes and inode, beside an unchanged usage.csv, on a first stage and a restage")
+
+
+@case
+def case_dsgs_study_export_absence_and_ambiguity_refuse_before_writes():
+    for shape in ("missing_directory", "zero_matches", "two_matches"):
+        with tempfile.TemporaryDirectory() as td:
+            src = _synthetic_src(td, "household:\n  has_gas: false\n", False)
+            archive = src / "private" / "1-raw-data" / _DSGS_ARCHIVE
+            if shape == "two_matches":
+                (archive / "Electric_15_Minute_other.csv").write_bytes(b"other\n")
+            else:
+                next(archive.iterdir()).unlink()
+                if shape == "missing_directory":
+                    archive.rmdir()
+                else:
+                    (archive / "unrelated.csv").write_bytes(b"not an interval export\n")
+            with _linked_worktree(td) as dst:
+                before, contents = _snapshot(dst), _content_snapshot(dst)
+                result = _run_script(src, dst, cwd=src, timeout=120)
+                _assert_source_refused(result, dst, before, shape, _DSGS_ARCHIVE)
+                assert _content_snapshot(dst) == contents
+                assert not (dst / "private" / "verify" / _DSGS_STAGED).exists()
+    return "a missing directory, no matching export, or two matching exports refuses before writes"
+
+
+@case
+def case_dsgs_study_unsafe_source_slots_refuse_before_writes():
+    for shape in ("archive_symlink", "archive_dangling", "archive_file",
+                  "file_symlink", "file_dangling", "hardlink", "fifo", "matching_directory"):
+        with tempfile.TemporaryDirectory() as td:
+            src = _synthetic_src(td, "household:\n  has_gas: false\n", False)
+            archive = src / "private" / "1-raw-data" / _DSGS_ARCHIVE
+            path = next(archive.iterdir())
+            sentinel = pathlib.Path(td) / "outside.csv"
+            sentinel.write_bytes(b"outside sentinel\n")
+            if shape == "archive_symlink":
+                moved = pathlib.Path(td) / "outside-directory"
+                archive.rename(moved)
+                archive.symlink_to(moved, target_is_directory=True)
+            elif shape.startswith("archive_"):
+                path.unlink()
+                archive.rmdir()
+                if shape == "archive_file":
+                    archive.write_bytes(b"not a directory\n")
+                else:
+                    archive.symlink_to(pathlib.Path(td) / "missing-directory")
+            else:
+                path.unlink()
+                if shape == "file_symlink": path.symlink_to(sentinel)
+                elif shape == "file_dangling": path.symlink_to(pathlib.Path(td) / "missing.csv")
+                elif shape == "hardlink": os.link(sentinel, path)
+                elif shape == "fifo": os.mkfifo(path)
+                else: path.mkdir()
+            with _linked_worktree(td) as dst:
+                before, contents = _snapshot(dst), _content_snapshot(dst)
+                result = _run_script(src, dst, cwd=src, timeout=120)
+                _assert_source_refused(result, dst, before, shape, _DSGS_ARCHIVE)
+                assert _content_snapshot(dst) == contents
+                assert sentinel.read_bytes() == b"outside sentinel\n"
+    return "the superseded directory and its matched file reject redirects, hardlinks, special files, and directories"
+
+
+@case
+def case_dsgs_study_copy_failure_preserves_fresh_and_existing_destinations():
+    for restage in (False, True):
+        with tempfile.TemporaryDirectory() as td:
+            src = _synthetic_src(td, "household:\n  has_gas: false\n", False)
+            with _linked_worktree(td) as dst:
+                if restage:
+                    control = _run_script(src, dst, cwd=src, timeout=120)
+                    assert control.returncode == 0, control.stderr
+                    (src / "private" / "1-raw-data" / _DSGS_ARCHIVE /
+                     "Electric_15_Minute_study.csv").write_bytes(b"new study bytes\n")
+                before = _content_snapshot(dst)
+                env, log = _failing_tool_shim(td, "cp", _DSGS_STAGED, partial=True)
+                result = _run_script(src, dst, cwd=src, env=env, timeout=120)
+                assert result.returncode != 0 and _DSGS_STAGED in result.stderr, result.stderr
+                assert _DSGS_STAGED in log.read_text()
+                assert _content_snapshot(dst) == before, "a failed study-export copy changed the destination"
+                if restage:
+                    assert (dst / "private" / "verify" / _DSGS_STAGED).read_bytes() == \
+                        b"DSGS study interval bytes\n"
+    return "an injected partial copy failure of the study export preserves fresh and existing destinations"
 
 
 def run():
