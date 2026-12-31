@@ -8448,7 +8448,10 @@ def case_every_published_export_figure_names_its_treatment():
     ]
     seen = 0
     for figure, words, label in checks:
-        for m in re.finditer(re.escape(figure), HTML):
+        # A delivered cost such as 57.6¢ does not quote the 7.6¢ export rate.
+        amount = re.compile(r"(?<![\d.])" + re.escape(figure))
+        assert amount.findall(f"{figure} / 5{figure}") == [figure]
+        for m in amount.finditer(HTML):
             seen += 1
             lo = max(0, m.start() - _TREATMENT_WINDOW)
             window = HTML[lo:m.end() + _TREATMENT_WINDOW].lower()
@@ -9041,8 +9044,20 @@ def case_decision_depth_views_keep_cost_basis_months_and_tracks():
         assert attrs['data-candidate'] == case['id'] and attrs['data-scenario'] == case['scenario_id']
         assert cells[2:6] == [_balcony_expected_money(case['equipment_price_usd']),_balcony_expected_money(case['annual_savings_usd'])] + [_balcony_expected_money(case[k]['remaining_allowance_usd']) for k in ('five_year','ten_year')]
     assert any(c[4].startswith('-$') for _,c in rows)
-    ownership = [c for _,c in reader.tables['balcony-ownership-results'] if c[0] != 'Bare equipment case']
-    assert any(c[4].startswith('-$') for c in ownership)
+    # Compare every displayed ownership scenario with both discounted horizons.
+    expected = {}
+    for case in d['ownership_stresses']['cases']:
+        a = case['assumptions']
+        key = (case['candidate_id'], _balcony_expected_money(a['annual_cost_usd']),
+               _balcony_expected_money(a['service_cost_usd']))
+        expected.setdefault(key, {})[case['years']] = _balcony_expected_money(case['remaining_allowance_usd'])
+    seen = set()
+    for attrs, cells in reader.tables['balcony-ownership-results'][1:]:
+        key = (attrs['data-candidate'], cells[1], cells[2])
+        assert key not in seen and cells[3:] == [expected[key][y] for y in (5, 10)], (key, cells)
+        seen.add(key)
+    assert seen == {key for key in expected if (key[1], key[2]) in
+                    {('$0', '$0'), ('$50', '$500'), ('$100', '$1,500')}}
     monthly = [c for _,c in reader.tables['balcony-monthly-results']][1:]
     # The months are the study's own: every month of its window, first and
     # last included, and one annual row after them.
@@ -10811,6 +10826,7 @@ After that free change, one proposed Powerwall 3	At an estimated installed cost 
 After that free change, one proposed Powerwall 3	Installed payback is not determined until a supported connection has a quote.
 After that free change, one proposed Powerwall 3	The expansion adds only $250/yr beyond one battery, for about 24 years of marginal payback.
 After that free change, one proposed Powerwall 3	The payable saving is not determined.
+All 623.4 kWh stored from solar comes from midda	That gives a conservative upper bound of 56.8¢ per delivered kWh in summer and 57.6¢ in winter.
 All hardware vs. no added hardware: saving/yr	All hardware vs. no added hardware: saving/yr
 All hardware vs. no added hardware: saving/yr	All hardware vs. no added hardware: saving/yr
 All policies charge from eligible solar surplus 	Tesla's datasheet gives different charge caps: 5 kW for one PW3 and 8 kW with Expansion (§14).
@@ -11605,6 +11621,8 @@ The owner identifies the main use as home-lab co	The owner attests that attribut
 The owner's Delta Pro Ultra X proposal starts at	The ordinary Delta Pro Ultra uses the same modeled capacity and output cap for $1,800 less.
 The per-aggregation range uses unconditional cha	The artifact records the range with its own policy and marks it as not recomputed (per_aggregation_sensitivity.dispatch_policy, recomputed).
 The per-aggregation range uses unconditional cha	The range on the price-aware policy is not determined.
+The policy accepts a charge only if that bound f	Neither season passes this test for off-peak surplus.
+The policy accepts a charge only if that bound f	The policy accepts a charge only if that bound falls below the lowest eligible discharge credit for the season.
 The power sweep's cost and payback are separatel	The power sweep's cost and payback are separately not determined (no real quote isolates power-only cost).
 The pre-fit adequacy rule needs at least three d	A spread-growth claim needs both cells to pass that rule and the full-window 95% interval to exclude zero.
 The pre-fit adequacy rule needs at least three d	Its interval must exclude zero after adjustment for that selection.
@@ -11798,7 +11816,6 @@ data/weather_results.json records archived daily	The repository does not contain
 data/weather_results.json records archived daily	data/weather_results.json records archived daily-temperature regression estimates, including about 1,740 kWh/yr attributed to cooling.
 hypothetical	hypothetical
 modeled The cost calculation accounts for monthl	Each counterfactual re-bill agrees to the penny, without block-pricing error.
-modeled The cost calculation accounts for monthl	None of these buckets crosses zero on this run, so their separate values sum exactly to the billed saving.
 modeled estimated costs European designs provide	The comparison can price those assumptions now; US release, electrical ratings and complete-system certification remain purchase checks.
 modeled · table rates · cross-plan ranking analy	The bill-derived EV-TOU-5 engine instead prices the year at $4,431 without a battery and values the battery at $2,406/yr (data/battery_dispatch_policies.json).
 modeled · table rates · cross-plan ranking analy	The bill-derived engine prices only EV-TOU-5: it checks that plan's battery value and ranks no plan.
@@ -12269,7 +12286,7 @@ balcony-solar	$977	$977
 balcony-solar	$98 to $105	$98 $105
 balcony-solar	$999	$999
 balcony-solar	-$1,018	$1,018
-balcony-solar	-$1,377	$1,377
+balcony-solar	-$1,410	$1,410
 balcony-solar	-$151	$151
 balcony-solar	-$157	$157
 balcony-solar	-$179	$179
@@ -12558,7 +12575,7 @@ s0	Use the 10am–2pm weekday super-off-peak window. 	12.5¢ 12.7¢ 10.4¢
 s0	Weekday super-off-peak costs 12.5¢ per kWh in su	12.5¢
 s0	~$330/mo	$330
 s1	0 of 42 buckets differ; max residual 0.50 kWh (=	0.50kWh 0.107%
-s1	Grid flows come from SDG&E's meter (23,059 kWh i	23,059kWh 9,974kWh 365days 29,701kWh 13,700kWh
+s1	Grid flows come from SDG&E's meter (23,059 kWh i	23,059kWh 9,974kWh 365days 29,701kWh 13,700kWh 16,000kWh
 s1	The annual Enphase record shows 16,616 kWh of so	16,616kWh 1,653kWh 1.9% 8.3%
 s1	The saved SAM8760 load series totals 29,628 kWh,	29,628kWh 73kWh 0.2%
 s10	$115.61/yr	$115.61
@@ -12806,7 +12823,7 @@ s3	+$1,635	$1,635
 s3	+$1,749	$1,749
 s3	+$2,141	$2,141
 s3	+$2,567	$2,567
-s3	CEA vs SDG&E generation: the bills show the CEA 	$0.001 3.871¢ $300 $4,413 $4,144 $10.85
+s3	CEA vs SDG&E generation: the bills show the CEA 	$0.001 3.871¢ $269.01 $4,413 $4,144 $10.85
 s3	EV-TOU-5 costs least in the comparison below. Ea	2.1¢ $0.79343
 s3	EV-TOU-5 is still the cheapest plan for this hou	$4,413
 s3	NBC are charges on eligible grid consumption. Ea	$0.10663 130% 9.0kWh
@@ -12953,7 +12970,7 @@ s6	9.2 yr	9.2yr
 s6	9.2 yr	9.2yr
 s6	A household enrolls through one of the roughly 1	$97 $213 50.0% 60.0%
 s6	A stored kWh costs 11.8¢ from midday solar surpl	11.8¢ 14.0¢ 61¢ 87¢ 51¢
-s6	All 623.4 kWh stored from solar comes from midda	623.4kWh 100.0% 11.8¢ 46.2¢ 49.8¢ 51.3¢ 55.3¢ 51.1¢ 51.9¢
+s6	All 623.4 kWh stored from solar comes from midda	623.4kWh 100.0% 11.8¢ 56.8¢ 57.6¢
 s6	All policies charge from eligible solar surplus 	11.5kW 90% 5kW 8kW
 s6	Ask the installer to check simultaneous EV and b	16.5kW 11.5kW 5kW 11.5kW
 s6	Before the EV change, elasticity is 0.43 for ene	10kW 15kW
@@ -12988,6 +13005,7 @@ s6	The knee, the first capacity increment that no l	10yr 20kWh $437 10yr 20kWh 1
 s6	The model records a delivered cost for each stor	12.5¢ 14.0¢
 s6	The modeled policy captures 96.7% of the maximum	96.7% $81.48 3.4% $2,406
 s6	The optimizer excludes the daily fixed charge be	$1.6 $0.000001
+s6	The policy accepts a charge only if that bound f	46.2¢ 47.0¢
 s6	The price-aware policy tests both charging and d	$140 27kWh
 s6	The purchase comparison uses the battery added a	$2,339 $14,500
 s6	The sizing sweep tests capacity from 5–40 kWh at	5kWh 40kWh 11.5kW 5kW 15kW 13.5kWh
@@ -13644,22 +13662,13 @@ _FIGURE_PINS_321 = {
     ("s6", "10.6¢"): ("the forgone export value per stored solar kWh", lambda: _cents_321(
         _data_321("battery_dispatch_policies.json")["stored_kwh_cost"]["solar_surplus"][
             "cost_per_kwh_ac_input"])),
-    ("s6", "46.2¢"): ("the lowest off-peak export value (summer credit)",
-                      lambda: _cents_321(_rates_321().credit("S", "off"))),
-    ("s6", "49.8¢"): ("the highest off-peak export value (winter netted rate)",
-                      lambda: _cents_321(_rates_321().energy("W", "off"))),
-    ("s6", "51.3¢"): ("the lowest off-peak export value after round-trip loss",
-                      lambda: _cents_321(_rates_321().credit("S", "off") / _data_321(
-                          "battery_dispatch_policies.json")["stored_kwh_cost"]["config"][
-                              "round_trip"])),
-    ("s6", "55.3¢"): ("the highest off-peak export value after round-trip loss",
-                      lambda: _cents_321(_rates_321().energy("W", "off") / _data_321(
-                          "battery_dispatch_policies.json")["stored_kwh_cost"]["config"][
-                              "round_trip"])),
-    ("s6", "51.1¢"): ("the summer off-peak all-in import rate",
-                      lambda: _cents_321(_rates_321().allin("S", "off"))),
-    ("s6", "51.9¢"): ("the winter off-peak all-in import rate",
-                      lambda: _cents_321(_rates_321().allin("W", "off"))),
+    **{("s6", amount): ("off-peak delivered charge bound", lambda s=season: _cents_321(
+        (_rates_321().energy(s, "off") + _rates_321().NBC) /
+        _data_321("battery_dispatch_policies.json")["stored_kwh_cost"]["config"]["round_trip"]))
+       for season, amount in (("S", "56.8¢"), ("W", "57.6¢"))},
+    **{("s6", amount): ("lowest eligible discharge credit", lambda s=season: _cents_321(
+        min(_rates_321().credit(s, period) for period in ("on", "off"))))
+       for season, amount in (("S", "46.2¢"), ("W", "47.0¢"))},
     # §6: dispatch comparisons
     ("s6", "42.9%"): ("the day-ahead shortfall as a share of its own saving", lambda: (
         lambda ps: f"{ps['remaining_gap_day_ahead_to_perfect_usd'] / ps['day_ahead_save_usd'] * 100:.1f}%")(
@@ -13696,14 +13705,18 @@ _FIGURE_PINS_321 = {
             _data_321("report_data.json")["totals"])),
     ("s1", "13,700kWh"): ("detected EV charging, to the nearest 100 kWh", lambda: (
         f"{round(_data_321('behavior_rebuild.json')['detection']['ev_kwh_total'], -2):,.0f}kWh")),
+    ("s1", "16,000kWh"): ("house load after detected EV charging", lambda: (
+        lambda t: f"{round(t['imp'] + _production_kwh_321() - t['exp'] - _data_321('behavior_rebuild.json')['detection']['ev_kwh_total'], -2):,.0f}kWh")(
+            _data_321("report_data.json")["totals"])),
     ("s2", "6.6MWh"): ("production less exports", lambda: (
         f"{(_production_kwh_321() - _data_321('report_data.json')['totals']['exp']) / 1000:.1f}MWh")),
     ("s2", "10.0MWh"): ("exports", lambda: (
         f"{_data_321('report_data.json')['totals']['exp'] / 1000:.1f}MWh")),
     # §3 and §4: plan comparison
-    ("s3", "$300"): ("the bundled-generation difference, to the nearest $100", lambda: (
-        lambda rt: f"${round(int(rt.resolve_token('BEST_PLAN_ANNUAL_CCA').strip('$').replace(',', '')) - int(rt.resolve_token('BEST_PLAN_ANNUAL_BUNDLED').strip('$').replace(',', '')), -2):,}")(
-            __import__("report_tokens"))),
+    ("s3", "$269.01"): ("CEA less bundled generation on EV-TOU-5", lambda: (
+        lambda totals: f"${totals['CEA'] - totals['SDGE']:.2f}")({
+            r["provider"]: float(r["total"]) for r in _csv_rows_321("plan_results.csv")
+            if r["plan"] == "EV-TOU-5"})),
     ("s4", "$3,020"): ("EV-TOU-5's lead over TOU-ELEC with the battery", lambda: (
         lambda pl: f"${pl['TOU-ELEC']['with_battery'] - pl['EV-TOU-5']['with_battery']:,}")(
             _data_321("battery_plan_matrix.json")["plans"])),

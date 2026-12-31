@@ -49,7 +49,7 @@ is the corrected, 8-term version.)
   + window_effect          = bill_window_all_current_vintage_modeled_total
                              - native_window_total
                            the effect of moving to the BILL-ALIGNED window
-                           (2025-06-27..2026-06-26), computed with bmn.bill()'s
+                           (now equal to the model window), computed with bmn.bill()'s
                            EXACT SAME current-vintage methodology on BOTH
                            sides -- a clean, same-methodology comparison.
   + generation_tou_window_effect

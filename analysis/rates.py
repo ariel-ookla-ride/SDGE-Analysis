@@ -28,9 +28,9 @@ Billing mechanics (NEM 2.0 model; exact utility replication remains unresolved):
   * Base Services Charge per day
 TOU windows as implemented here: on-peak 16-21 daily; super-off-peak 0-6 + 10-14
 weekdays, 0-14 weekends; off-peak otherwise. These are the frozen June 2026 tariff windows used
-for the model projection. analysis/tou_audit.py checks historical windows over
-13 fully covered billing periods from 2025-06-27 through 2026-06-26, using its
-printed-kWh rounding tolerances; newer incomplete periods remain excluded.
+for the model projection. analysis/tou_audit.py checks historical windows for
+fully covered billing periods using its printed-kWh rounding tolerances.
+data/tou_audit_summary.json lists the included periods and exclusions.
 
 APPLICABILITY (read before reusing for your own house): the netting STRUCTURE
 above is NEM 2.0 -- monthly per-period netting with retail-rate export credit.
