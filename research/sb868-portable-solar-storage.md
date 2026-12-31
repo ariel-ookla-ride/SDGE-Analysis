@@ -34,7 +34,7 @@ The inventory records a December 2019 permission-to-operate date. The original a
 | D. Portable battery with directly connected appliances | Only measured selected-appliance energy and backup needs | Conditional measurement pilot; no household receptacle backfeed |
 | E. Professionally connected home battery | Larger supported loads and transfer/backup capability versus a hypothetical Powerwall | WAIT for a design, exact controls, quote, and NEM treatment |
 
-The model prices hardware **after the free EV schedule change**. That free change saves a modeled **$1,222.26/year**. Hardware never receives credit for that saving.
+The model prices hardware **after the free EV schedule change**. That free change saves a modeled **$813.01/year**. The model shifts all eligible charging. It does not check trip deadlines or vehicle availability. Hardware never receives credit for that saving.
 
 ## 3. Law: qualifying devices need no prior utility approval from January 1, 2027
 
@@ -64,7 +64,7 @@ SC 10 measures separate-inverter storage by AC nameplate power. Solar-paired sto
 
 [CEA Personal Impact](https://thecleanenergyalliance.org/personal-impact/) accumulates generation charges and credits through the annual relevant period. Its published net-surplus rate is $0.06/kWh; direct payment starts at $100. Those terms do not establish SB 868 compensation. This study keeps avoided CEA imports, forgone existing-PV credit, and hypothetical new-export credit separate. San Diego Community Power programs do not establish this CEA household's eligibility.
 
-The tariff prices NBC from consumption net of exports within each metered interval, without cross-interval credit offsets. The canonical model uses [`rates.nbc_kwh`](../analysis/rates.py) to sum `max(physical imports − physical exports, 0)` within each fifteen-minute interval. The [NBC reconciliation](../data/nbc_bill_reconciliation.json) supports this numerical basis across 16 covered bill periods. Exact utility interval mapping, source precision, grouped rounding, historical rate segments, and midnight cutoffs remain unresolved. Uncredited physical exports still enter modeled NBC netting; their compensation and interconnection eligibility remain separate questions. [NEM-ST, SC 1(f) and 3(d)](https://tariffsprd.sdge.com/view/tariff/?bookId=ELEC&tarfKey=871&utilId=SDGE)
+The tariff prices NBC from consumption net of exports within each metered interval, without cross-interval credit offsets. The canonical model uses [`rates.nbc_kwh`](../analysis/rates.py) to sum `max(physical imports − physical exports, 0)` within each fifteen-minute interval. The [NBC reconciliation](../data/nbc_bill_reconciliation.json) supports this numerical basis across 15 covered bill periods. Exact utility interval mapping, source precision, grouped rounding, historical rate segments, and midnight cutoffs remain unresolved. Uncredited physical exports still enter modeled NBC netting; their compensation and interconnection eligibility remain separate questions. [NEM-ST, SC 1(f) and 3(d)](https://tariffsprd.sdge.com/view/tariff/?bookId=ELEC&tarfKey=871&utilId=SDGE)
 
 ## 5. Exact system certification remains unproved
 
@@ -181,19 +181,19 @@ Price sensitivities increase only EU-derived hardware by 50% and 100%. Known US 
 
 | Configuration with 1.6 kW DC panels | Nominal storage | Component subtotal | Simple payback at 800 W | Simple payback at assumed 1,200 W |
 | --- | ---: | ---: | ---: | ---: |
-| STREAM Ultra X x2 | 7.68 kWh | $3,907 | 3.95 years | 3.36 years |
-| STREAM Ultra X x3 | 11.52 kWh | $4,992 | 4.91 years | 3.47 years |
-| SolarFlow 800 Pro 2 + five AB2000L | 11.52 kWh | $4,687 | 4.61 years | 3.26 years |
-| APEX 300 + two B500K + future hub | 13.0048 kWh | $7,045 | 6.93 years | 4.82 years |
-| DELTA Pro Ultra + two batteries + future hub | 12.288 kWh | $8,167 | 8.03 years | 5.61 years |
-| DELTA Pro Ultra X + two batteries + future hub | 12.288 kWh | $9,967 | 9.80 years | 6.85 years |
-| Balco 260 + four BC260 + meter | 12.8 kWh | $5,868 | 5.77 years | 4.02 years |
+| STREAM Ultra X x2 | 7.68 kWh | $3,907 | 3.91 years | 3.34 years |
+| STREAM Ultra X x3 | 11.52 kWh | $4,992 | 4.87 years | 3.48 years |
+| SolarFlow 800 Pro 2 + five AB2000L | 11.52 kWh | $4,687 | 4.57 years | 3.26 years |
+| APEX 300 + two B500K + future hub | 13.0048 kWh | $7,045 | 6.87 years | 4.83 years |
+| DELTA Pro Ultra + two batteries + future hub | 12.288 kWh | $8,167 | 7.96 years | 5.62 years |
+| DELTA Pro Ultra X + two batteries + future hub | 12.288 kWh | $9,967 | 9.72 years | 6.86 years |
+| Balco 260 + four BC260 + meter | 12.8 kWh | $5,868 | 5.72 years | 4.02 years |
 
 Source: `portable_equipment.json → costs.rows`, excluding `balco_260_bundle`; every row uses the common US panel allowance and its included meter. Paybacks use the unrounded component subtotal. These are equipment-subtotal paybacks under assumed US designs. The 1,200 W column does not assert that each checked European product supports that grid output.
 
-The separate Balco 12.8 kWh/1.8 kW bundle has a $4,529 component subtotal after VAT removal and conversion. Its modeled saving is $1,022.69/year at 800 W or $1,468.88/year at assumed 1,200 W. Those savings give subtotal paybacks of 4.43 or 3.08 years. The European bundle price and different panel capacity prevent a direct price comparison with the common US panel allowance.
+The separate Balco 12.8 kWh/1.8 kW bundle has a $4,529 component subtotal after VAT removal and conversion. Its modeled saving is $1,031.78/year at 800 W or $1,466.95/year at assumed 1,200 W. Those savings give subtotal paybacks of 4.39 or 3.09 years. The European bundle price and different panel capacity prevent a direct price comparison with the common US panel allowance.
 
-If EU-derived hardware costs 50% more, the two-STREAM subtotal becomes $5,064 and the Zendure subtotal becomes $6,233. At assumed 1,200 W, their subtotal paybacks become 4.35 and 4.34 years. The artifact retains the corresponding 100% increase cases and each output limit. Source: `costs.rows[stream_x2, solarflow].cases[].price_sensitivities`.
+If EU-derived hardware costs 50% more, the two-STREAM subtotal becomes $5,064 and the Zendure subtotal becomes $6,233. At assumed 1,200 W, their subtotal paybacks become 4.34 and 4.34 years. The artifact retains the corresponding 100% increase cases and each output limit. Source: `costs.rows[stream_x2, solarflow].cases[].price_sensitivities`.
 
 ### The battery earns most of the modeled saving
 
@@ -205,17 +205,17 @@ The panels' own return compares the same battery with and without new panels. Th
 
 | Nominal storage with 1.6 kW DC panels | Saving/year at 800 W | Saving/year at assumed 1,200 W | Panels' own saving/year at 800 W | Panels' own saving/year at assumed 1,200 W |
 | --- | ---: | ---: | ---: | ---: |
-| 7.68 kWh | $990.10 | $1,163.65 | $92.56 | $131.03 |
-| 11.52 kWh | $1,016.77 | $1,437.33 | $84.52 | $124.06 |
-| 12.288 kWh | $1,016.77 | $1,454.92 | $84.52 | $120.36 |
-| 12.8 kWh | $1,016.77 | $1,460.08 | $84.52 | $119.94 |
-| 13.0048 kWh | $1,016.77 | $1,461.05 | $84.52 | $119.86 |
+| 7.68 kWh | $998.96 | $1,168.21 | $95.58 | $133.64 |
+| 11.52 kWh | $1,025.77 | $1,435.76 | $86.57 | $125.11 |
+| 12.288 kWh | $1,025.77 | $1,452.79 | $86.57 | $122.32 |
+| 12.8 kWh | $1,025.77 | $1,458.08 | $86.57 | $121.73 |
+| 13.0048 kWh | $1,025.77 | $1,459.02 | $86.57 | $121.73 |
 
-Source: `cases[].summary.annual_savings_usd` and the matched `new_pv_marginals` in `portable_equipment.json`. The common $1,593.99 panel/freight allowance takes 12.2 to 18.9 years to recover through these panel-only savings. That excludes mounts, electrical work, tax, degradation, and ownership costs. The shorter combined-purchase ratios above include savings that the battery earns without new panels.
+Source: `cases[].summary.annual_savings_usd` and the matched `new_pv_marginals` in `portable_equipment.json`. The common $1,593.99 panel/freight allowance takes 11.9 to 18.4 years to recover through these panel-only savings. That excludes mounts, electrical work, tax, degradation, and ownership costs. The shorter combined-purchase ratios above include savings that the battery earns without new panels.
 
-The separate Balco bundle gives a different panel-cost comparison. Its advertised configurations differ by $254.90 after VAT removal and conversion. The 1.8 kW panels add $90.44/year at 800 W or $128.74/year at assumed 1,200 W. Those increments give 2.82 or 1.98 years before omitted costs. The cost difference is between advertised configurations; it is not a standalone panel quote or a US price forecast. Source: `costs.rows[balco_260_bundle].cases`.
+The separate Balco bundle gives a different panel-cost comparison. Its advertised configurations differ by $254.90 after VAT removal and conversion. The 1.8 kW panels add $92.58/year at 800 W or $130.60/year at assumed 1,200 W. Those increments give 2.75 or 1.95 years before omitted costs. The cost difference is between advertised configurations; it is not a standalone panel quote or a US price forecast. Source: `costs.rows[balco_260_bundle].cases`.
 
-At 800 W, the capacity increase from 7.68 to 11.52 kWh adds $26.67/year with the same panels. At assumed 1,200 W, it adds $273.68/year. The output limit changes the value of extra storage. Source: `capacity_marginals`, matched 1.6 kW PV cases. Supported load access and controls decide whether either result applies.
+At 800 W, the capacity increase from 7.68 to 11.52 kWh adds $26.81/year with the same panels. At assumed 1,200 W, it adds $267.55/year. The output limit changes the value of extra storage. Source: `capacity_marginals`, matched 1.6 kW PV cases. Supported load access and controls decide whether either result applies.
 
 Whole-meter load access remains assumed. Actual phase access, circuit access, and controller coordination need a supported design. Multiple STREAM units or a separate hub may exceed the common standby and loss assumptions. The PV profile follows the existing rooftop shape; it does not represent measured panel placement. The model clips AC production before storage and excludes direct-DC clipping recovery. Larger inverter ratings add no output beyond the modeled feed-in cap.
 
@@ -223,20 +223,20 @@ Whole-meter load access remains assumed. Actual phase access, circuit access, an
 
 The generic and joint model results below come from [`data/portable_solar_storage.json`](../data/portable_solar_storage.json), generated by [`analysis/portable_solar_storage.py`](../analysis/portable_solar_storage.py). Scenario IDs select rows in `scenarios`; economics are each row's `economics`. The complete JSON holds every monthly bill, component, flow, and scenario. The [European equipment comparison](#european-equipment-as-a-proxy-for-future-us-designs) uses a separate artifact and evening schedule.
 
-The comparison uses **2025-07-24 through 2026-07-23**, **35,040 meter intervals**, and frozen **June 2026 EV-TOU-5/CEA Clean Impact Plus rates**. It does not forecast 2027 prices. The unchanged-behavior modeled bill is $4,901.38; after the free fix it is $3,679.11. These are model levels, not actual billed costs.
+The comparison uses **2025-11-26 through 2026-11-25**, **35,040 meter intervals**, and frozen **June 2026 EV-TOU-5/CEA Clean Impact Plus rates**. It does not forecast 2027 prices. The modeled balance before settlement is $4,431.21 before the free change and $3,618.20 afterward. The shift uses 24.57 kWh of recorded exports. This assumes that charging and exports coincide within each 15-minute interval. Actual savings remain unknown.
 
 Every bill and savings figure uses positive physical interval net for NBC, as §4 explains. Actual bills support that basis; they do not establish exact utility billing replication. These calculations remain conditional modeled estimates.
 
-The [bill corpus boundary](../data/bill_corpus_boundary.json) covers service dates from 2024-05-25 through 2026-11-25, including all 365 study days. The separate NBC comparison covers 2025-06-27 through 2026-09-25. Those broader records do not extend this model's fixed comparison year. Calendar-month model buckets differ from statement periods, and frozen rates differ from historical rates. The documented historical residual remains unexplained; see [TECHNICAL.md, historical bill reconciliation](../TECHNICAL.md). Hardware deltas compare complete modeled bills; they do not repair that residual.
+The [bill corpus boundary](../data/bill_corpus_boundary.json) covers service dates from 2024-05-25 through 2026-11-25, including all 365 study days. The separate NBC comparison covers 2025-09-26 through 2026-11-25. The NBC comparison spans 426 days. The model and bill audit cover the same study year without a gap. The model uses calendar months and fixed rates. Bills use statement periods and historical rates. The [reconciliation](../data/reprice_by_vintage.json) leaves $378.17 of the $467.08 model-to-bill difference unexplained. Hardware comparisons subtract complete modeled balances. They do not explain that residual. See [TECHNICAL.md, historical bill reconciliation](../TECHNICAL.md).
 
 ### Reproduction evidence
 
 | Input/evidence | SHA256 recorded in `provenance` |
 |---|---|
-| Staged meter series | `c86bec4088e8739198402d9db5989156c2f7561aa2e6a4eaab73b8e591a450e8` |
-| SAM A | `13a4f04d28852871adaeb0de97fcefe29ef3f11e90d74bb067e273f7642cd637` |
+| Staged meter series | `b1f00428d11d4e146926da9baa0707aee6f0dd7e15e1b0e60dcc7ab9bc5ec5df` |
+| SAM A | `2ede7205c826614129045bd859dc5744121be5f53322d800bb86894bd81faffd` |
 | SAM B | `98dd23beb5f50f2996c1c5a01ff59243bf3a333fb748bad01031f19a0353b094` |
-| Canonical rates | `5db04d27ff6a960a7c0319539de1eb526cca3b3ae615a6c3922028bcaf4a3b2d` |
+| Canonical rates | `8f33a5efd8df251e5006a6414fa5f8ce382b50e6634a45307cb219f11ff65b1c` |
 | Public equipment parameters | `3a2965954f9127925edf79f7855b0e1342ad9d07fb8b25bceae80905779583b8` |
 
 The JSON also hashes both production evidence artifacts and the canonical sizing reference. Raw meter/household records stay private.
@@ -249,21 +249,21 @@ The physical model keeps imports, existing exports, added exports, direct PV use
 
 ### The preliminary optimistic screen answers a different question
 
-The canonical price-aware screen assumes **90% efficiency, no reserve, no standby, full nominal capacity, and household load access**. Its 1.92 kWh/800 W case saves $523.16/year. A matching simple-schedule case saves $436.98/year before the new reserve/loss/standby assumptions. The STREAM-shaped revised 800 W case saves $294.94/year; the default 360 W case saves $255.33/year.
+The canonical price-aware screen assumes **90% efficiency, no reserve, no standby, full nominal capacity, and household load access**. Its 1.92 kWh/800 W case saves $518.03/year. A matching simple-schedule case saves $432.61/year before the new reserve/loss/standby assumptions. The STREAM-shaped revised 800 W case saves $292.27/year; the default 360 W case saves $253.63/year.
 
 These results differ by control policy and assumptions. The canonical screen is not a product promise or a proven upper bound. The first preliminary capacity increment also changes power. The revised fixed-power capacity sweep below avoids that particular confounding change.
 
 | Canonical optimistic capacity | Discharge / charge kW | Annual modeled saving |
 |---|---|---|
-| 1.92 kWh | 0.8 / 1.05 | $523.16 |
-| 3.84 kWh | 1.2 / 1.2 | $958.84 |
-| 5.76 kWh | 1.2 / 1.2 | $1,260.08 |
-| 7.68 kWh | 1.2 / 1.2 | $1,460.02 |
-| 11.52 kWh | 1.2 / 1.2 | $1,558.08 |
-| 4.096 kWh | 4 / 1.8 | $1,065.00 |
-| 6.144 kWh | 7.2 / 1.8 | $1,455.05 |
-| 12.288 kWh | 7.2 / 1.8 | $2,282.28 |
-| 13.5 kWh | 11.5 / 5 | $2,378.36 |
+| 1.92 kWh | 0.8 / 1.05 | $518.03 |
+| 3.84 kWh | 1.2 / 1.2 | $949.84 |
+| 5.76 kWh | 1.2 / 1.2 | $1,256.68 |
+| 7.68 kWh | 1.2 / 1.2 | $1,458.48 |
+| 11.52 kWh | 1.2 / 1.2 | $1,559.92 |
+| 4.096 kWh | 4 / 1.8 | $1,046.37 |
+| 6.144 kWh | 7.2 / 1.8 | $1,427.47 |
+| 12.288 kWh | 7.2 / 1.8 | $2,249.23 |
+| 13.5 kWh | 11.5 / 5 | $2,338.39 |
 
 The 13.5 kWh canonical row reproduces the committed benchmark within $0.002. It remains hypothetical ownership. Hardware standalone payback cannot include the free fix.
 
@@ -277,20 +277,20 @@ Five- and ten-year columns are **discounted break-even installed-price ceilings 
 
 | Scenario | Capacity; discharge/charge caps | Annual saving | 5-year ceiling | 10-year ceiling |
 |---|---|---|---|---|
-| STREAM-shaped default, `stream_single_default_360w` | 1.92 kWh; 0.36/1.05 kW | $255.33 | $1,084.60 | $1,892.77 |
-| STREAM-shaped conditional, `stream_single_conditional_800w` | 1.92 kWh; 0.8/1.05 kW | $294.94 | $1,252.89 | $2,186.46 |
+| STREAM-shaped default, `stream_single_default_360w` | 1.92 kWh; 0.36/1.05 kW | $253.63 | $1,077.41 | $1,880.22 |
+| STREAM-shaped conditional, `stream_single_conditional_800w` | 1.92 kWh; 0.8/1.05 kW | $292.27 | $1,241.51 | $2,166.60 |
 
-The conditional output change adds only **$39.62/year**, with ceilings of **$168.29 over five years** and **$293.69 over ten years**. Those ceilings apply to the extra circuit/control cost, subject to all eligibility gates.
+The conditional output change adds only **$38.63/year**, with ceilings of **$164.10 over five years** and **$286.38 over ten years**. Those ceilings apply to the extra circuit/control cost, subject to all eligibility gates.
 
 ### Capacity at fixed generic 1.2 kW discharge/charge power
 
 | Scenario | Capacity; discharge/charge caps | Annual saving | 5-year ceiling | 10-year ceiling |
 |---|---|---|---|---|
-| `battery_1.92kwh` | 1.92 kWh; 1.2/1.2 kW | $288.11 | $1,223.85 | $2,135.78 |
-| `battery_3.84kwh` | 3.84 kWh; 1.2/1.2 kW | $666.01 | $2,829.13 | $4,937.18 |
-| `battery_5.76kwh` | 5.76 kWh; 1.2/1.2 kW | $938.90 | $3,988.37 | $6,960.20 |
-| `battery_7.68kwh` | 7.68 kWh; 1.2/1.2 kW | $1,146.08 | $4,868.43 | $8,496.01 |
-| `battery_11.52kwh` | 11.52 kWh; 1.2/1.2 kW | $1,377.55 | $5,851.72 | $10,211.98 |
+| `battery_1.92kwh` | 1.92 kWh; 1.2/1.2 kW | $284.94 | $1,210.38 | $2,112.26 |
+| `battery_3.84kwh` | 3.84 kWh; 1.2/1.2 kW | $659.41 | $2,801.12 | $4,888.31 |
+| `battery_5.76kwh` | 5.76 kWh; 1.2/1.2 kW | $930.36 | $3,952.08 | $6,896.87 |
+| `battery_7.68kwh` | 7.68 kWh; 1.2/1.2 kW | $1,137.55 | $4,832.19 | $8,432.78 |
+| `battery_11.52kwh` | 11.52 kWh; 1.2/1.2 kW | $1,367.51 | $5,809.07 | $10,137.56 |
 
 The 1.92 kWh/1.2 kW row is generic. It exceeds one STREAM Ultra's stated single-unit feed-in power. A single controller's 10 W standby across this capacity sweep does not prove actual multi-unit standby. Measure all units before product sizing.
 
@@ -298,12 +298,12 @@ The 1.92 kWh/1.2 kW row is generic. It exceeds one STREAM Ultra's stated single-
 
 | Scenario | Capacity; discharge/charge caps | Annual saving | 5-year ceiling | 10-year ceiling |
 |---|---|---|---|---|
-| `large_4.096kwh_4kw` | 4.096 kWh; 4/1.8 kW | $708.54 | $3,009.82 | $5,252.51 |
-| `large_6.144kwh_7.2kw` | 6.144 kWh; 7.2/1.8 kW | $1,070.43 | $4,547.11 | $7,935.27 |
-| `large_12.288kwh_7.2kw` | 12.288 kWh; 7.2/1.8 kW | $1,873.89 | $7,960.09 | $13,891.36 |
-| `large_12.288kwh_12kw` | 12.288 kWh; 12/1.8 kW | $1,874.00 | $7,960.59 | $13,892.24 |
-| `large_13.5kwh_11.5kw` | 13.5 kWh; 11.5/5 kW | $1,964.18 | $8,343.65 | $14,560.72 |
-| `large_27kwh_11.5kw` | 27 kWh; 11.5/8 kW | $2,490.47 | $10,579.30 | $18,462.21 |
+| `large_4.096kwh_4kw` | 4.096 kWh; 4/1.8 kW | $700.20 | $2,974.41 | $5,190.71 |
+| `large_6.144kwh_7.2kw` | 6.144 kWh; 7.2/1.8 kW | $1,054.78 | $4,480.61 | $7,819.22 |
+| `large_12.288kwh_7.2kw` | 12.288 kWh; 7.2/1.8 kW | $1,840.90 | $7,819.96 | $13,646.81 |
+| `large_12.288kwh_12kw` | 12.288 kWh; 12/1.8 kW | $1,841.01 | $7,820.46 | $13,647.68 |
+| `large_13.5kwh_11.5kw` | 13.5 kWh; 11.5/5 kW | $1,929.66 | $8,197.03 | $14,304.85 |
+| `large_27kwh_11.5kw` | 27 kWh; 11.5/8 kW | $2,438.23 | $10,357.40 | $18,074.96 |
 
 The 4.096/6.144/12.288 kWh cases assume **1.8 kW charging**. This is not every connection's charging maximum. The 12.288 kWh/7.2 kW row is a DPU-shaped expansion comparison, not an Ultra X claim. The separate 12 kW row tests Ultra X-shaped output. The Powerwall-shaped 13.5 kWh case charges at 5 kW; the 27 kWh case assumes 8 kW charging.
 
@@ -313,21 +313,21 @@ The following are integrated rebill differences, not sums of independent savings
 
 | Increment | Extra annual saving | 5-year extra-cost ceiling | 10-year extra-cost ceiling |
 |---|---|---|---|
-| 1.92 → 3.84 kWh; fixed 1.2 kW | $377.90 | $1,605.27 | $2,801.41 |
-| 3.84 → 5.76 kWh; fixed 1.2 kW | $272.90 | $1,159.24 | $2,023.02 |
-| 5.76 → 7.68 kWh; fixed 1.2 kW | $207.17 | $880.06 | $1,535.81 |
-| 7.68 → 11.52 kWh; fixed 1.2 kW | $231.48 | $983.29 | $1,715.97 |
-| 6.144 → 12.288 kWh; fixed 7.2/1.8 kW | $803.45 | $3,412.99 | $5,956.09 |
-| 13.5 → 27 kWh; charge power also rises 5 → 8 kW | $526.29 | $2,235.65 | $3,901.49 |
+| 1.92 → 3.84 kWh; fixed 1.2 kW | $374.48 | $1,590.74 | $2,776.04 |
+| 3.84 → 5.76 kWh; fixed 1.2 kW | $270.95 | $1,150.95 | $2,008.56 |
+| 5.76 → 7.68 kWh; fixed 1.2 kW | $207.19 | $880.12 | $1,535.91 |
+| 7.68 → 11.52 kWh; fixed 1.2 kW | $229.97 | $976.88 | $1,704.77 |
+| 6.144 → 12.288 kWh; fixed 7.2/1.8 kW | $786.12 | $3,339.35 | $5,827.59 |
+| 13.5 → 27 kWh; charge power also rises 5 → 8 kW | $508.57 | $2,160.36 | $3,770.11 |
 
-At the advertised $1,399 per unit, the last generic 3.84 kWh increment costs $2,798 in equipment alone. Its modeled equipment-only simple marginal payback is **12.08 years**. Tax, connection, subscriptions, and replacement can extend that period. It differs from the preliminary optimistic screen; neither is an installed quote.
+At the advertised $1,399 per unit, the last generic 3.84 kWh increment costs $2,798 in equipment alone. Its modeled equipment-only simple marginal payback is **12.17 years**. Tax, connection, subscriptions, and replacement can extend that period. It differs from the preliminary optimistic screen; neither is an installed quote.
 
 ### A small battery after a hypothetical home battery has lower value
 
 | Controller priority | Total annual hardware saving | Small-system increment versus home battery | 5-year increment ceiling | 10-year increment ceiling |
 |---|---|---|---|---|
-| Home battery first | $2,196.11 | $231.93 | $985.21 | $1,719.31 |
-| Small battery first | $2,248.79 | $284.61 | $1,208.98 | $2,109.82 |
+| Home battery first | $2,159.78 | $230.12 | $977.52 | $1,705.89 |
+| Small battery first | $2,206.98 | $277.32 | $1,178.02 | $2,055.79 |
 
 These are alternative orders for one shared household. They are not additive. Sequential priority represents competition for energy/load, not proof that real CT controllers coordinate or remain stable. No home battery exists today, so this is not an installed-baseline purchase case.
 
@@ -343,21 +343,21 @@ The DC assumption is 1.25 times the AC cap. It is a scenario sizing choice. The 
 
 | AC cap / DC size | Credited annual saving | Zero-credit annual saving | Incremental zero-export annual saving |
 |---|---|---|---|
-| 0.4 kW / 0.5 kW | $237.19 | $55.93 | $55.93 |
-| 0.8 kW / 1 kW | $473.76 | $102.92 | $102.92 |
-| 1.2 kW / 1.5 kW | $710.22 | $145.37 | $145.37 |
+| 0.4 kW / 0.5 kW | $237.72 | $58.49 | $58.49 |
+| 0.8 kW / 1 kW | $474.46 | $107.35 | $107.35 |
+| 1.2 kW / 1.5 kW | $710.92 | $151.09 | $151.09 |
 
-Source IDs: `pv_{AC}kw_{treatment}`. The 0.8 kW AC/1 kW DC credited ceiling is **$2,012.49 over five years**, or **$3,512.05 over ten years**. Without incremental export credit, it falls to **$437.21** or **$762.98**. The same low ceilings apply to the perfect incremental-zero-export case. Preserving existing NEM matters more than assuming new exports receive its credits.
+Source IDs: `pv_{AC}kw_{treatment}`. The 0.8 kW AC/1 kW DC credited ceiling is **$2,015.45 over five years**, or **$3,517.21 over ten years**. Without incremental export credit, it falls to **$456.01** or **$795.80**. The same low ceilings apply to the perfect incremental-zero-export case. Preserving existing NEM matters more than assuming new exports receive its credits.
 
 ### Equal bills can hide different physical exports
 
-For the 0.8 kW AC/1 kW DC solar-only case, the meter imports remain 23,124.32 kWh in each treatment. Credit and curtailment differ:
+For the 0.8 kW AC/1 kW DC solar-only case, the meter imports remain 22,771.94 kWh in each treatment. Credit and curtailment differ:
 
 | Treatment | New PV AC delivered | New PV curtailed | Physical meter exports | Credited meter exports |
 |---|---|---|---|---|
-| `credited` | 1,630.13 kWh | 7.60 kWh | 11,341.53 kWh | 11,341.53 kWh |
-| `zero_credit` | 1,630.13 kWh | 7.60 kWh | 11,341.53 kWh | 9,963.53 kWh |
-| `zero_export` | 252.13 kWh | 1,385.60 kWh | 9,963.53 kWh | 9,963.53 kWh |
+| `credited` | 1,642.70 kWh | 8.23 kWh | 11,329.58 kWh | 11,329.58 kWh |
+| `zero_credit` | 1,642.70 kWh | 8.23 kWh | 11,329.58 kWh | 9,949.84 kWh |
+| `zero_export` | 262.96 kWh | 1,387.97 kWh | 9,949.84 kWh | 9,949.84 kWh |
 
 The credited and zero-credit cases deliver the same PV energy. Zero-export delivers less because it curtails the new surplus. Existing rooftop exports remain intact in this solar-only comparison.
 
@@ -367,9 +367,9 @@ The shared cap includes new PV and discharge together. The battery's individual 
 
 | Shared AC cap / DC size | Credited annual saving | Zero-credit annual saving | Incremental zero-export annual saving |
 |---|---|---|---|
-| 0.4 kW / 0.5 kW | $653.76 | $495.72 | $495.72 |
-| 0.8 kW / 1 kW | $1,057.02 | $741.69 | $741.69 |
-| 1.2 kW / 1.5 kW | $1,356.58 | $886.22 | $886.22 |
+| 0.4 kW / 0.5 kW | $653.02 | $497.25 | $497.25 |
+| 0.8 kW / 1 kW | $1,055.12 | $743.19 | $743.19 |
+| 1.2 kW / 1.5 kW | $1,351.85 | $884.94 | $884.94 |
 
 Source IDs: `combined_{AC}kw_{treatment}`. A larger cap changes both usable PV and discharge opportunities. Do not treat differences across these rows as panel-only value.
 
@@ -379,9 +379,9 @@ These credited cases keep the same 3.84 kWh battery and output ceiling. They pri
 
 | Added panels | Extra annual saving | 5-year extra-cost ceiling | 10-year extra-cost ceiling |
 |---|---|---|---|
-| No new panels → 0.5 kW DC | $231.80 | $984.68 | $1,718.38 |
-| 0.5 → 1 kW DC | $230.48 | $979.06 | $1,708.58 |
-| 1 → 1.5 kW DC | $228.29 | $969.75 | $1,692.33 |
+| No new panels → 0.5 kW DC | $232.69 | $988.46 | $1,724.98 |
+| 0.5 → 1 kW DC | $231.27 | $982.43 | $1,714.46 |
+| 1 → 1.5 kW DC | $228.47 | $970.52 | $1,693.67 |
 
 These panels require their own installed quotes and lawful export treatment. The JSON also reports PV-only increments under each export treatment. Direct daytime EV/appliance flexibility remains unavailable: vehicle presence and selected-load timing were not measured. Adoption after NEM ends remains unavailable; the present-2026 sensitivity below does not establish a future tariff or adoption value.
 
@@ -389,33 +389,33 @@ These panels require their own installed quotes and lawful export treatment. The
 
 The report publishes these conditional model results in its basic [balcony section](../index.html#balcony-solar). They do not establish a product-specific purchase recommendation. All cases retain the existing rooftop array and the post-free-EV-change baseline. No battery is installed.
 
-Schema 3 contains 117 scenarios, 138 matched comparisons, and nine canonical references. The joint extension adds 42 scenarios: 12 home-plus-PV, 24 home-plus-PV-plus-portable, and six matched no-PV controls. Its 120 new marginal comparisons cover balcony after home, home after balcony, portable after home-plus-PV, and panels after matched home-plus-portable. The existing scenarios and references retain their original results.
+Schema 3 contains 117 scenarios, 138 matched comparisons, and nine canonical references. The joint extension adds 42 scenarios: 12 home-plus-PV, 24 home-plus-PV-plus-portable, and six matched no-PV controls. Its 120 new marginal comparisons cover balcony after home, home after balcony, portable after home-plus-PV, and panels after matched home-plus-portable.
 
 The primary case adds 1 kW DC PV behind a 0.8 kW shared AC cap and 3.84 kWh generic portable storage. The higher-cap sensitivity uses 1.5 kW DC and 1.2 kW shared AC. Each battery assumes 20% reserve, 85% round-trip efficiency, 10 W continuous AC standby, and whole-meter load access. Home storage has 13.5 or 27 kWh and retains its own discharge limit. The balcony cap covers added PV and portable discharge, including PV that charges the home battery. It does not cap home-battery discharge.
 
-Generic home storage alone saves $1,964.18/year at 13.5 kWh or $2,490.47/year at 27 kWh. These schedule/reserve/loss assumptions differ from the canonical price-aware purchase model. Do not add the balcony increment below to the canonical $2,378/year home-battery result. A standing-reserve version of that canonical purchase case remains uncalculated.
+Generic home storage alone saves $1,929.66/year at 13.5 kWh or $2,438.23/year at 27 kWh. These schedule/reserve/loss assumptions differ from the canonical price-aware purchase model. Do not add the balcony increment below to either price-aware result. The steady-state sizing benchmark gives $2,338.39/year. The single-pass purchase model gives $2,339.30/year. The starting and ending charge assumptions account for the $0.91 difference. See [TECHNICAL.md §3.24](../TECHNICAL.md). The purchase model does not price a standing reserve.
 
 Extra saving equals the home-storage-only bill minus the bill after the balcony system is added. Total saving equals the existing-rooftop, post-behavior bill with no added hardware minus the joint bill. Ranges cover home-first and portable-first controller priority. They are directional sensitivities, not uncertainty intervals or proof of real controller coordination.
 
 | Home storage | Extra-export treatment | Balcony + portable extra saving/year | All added hardware total saving/year |
 | --- | --- | --- | --- |
-| None | Hypothetical credit | $1,057 | $1,057 |
-| None | No extra credit | $742 | $742 |
-| 13.5 kWh | Hypothetical credit | $613 to $691 | $2,577 to $2,655 |
-| 13.5 kWh | No extra credit | $307 to $390 | $2,271 to $2,354 |
-| 27 kWh | Hypothetical credit | $428 to $460 | $2,919 to $2,950 |
-| 27 kWh | No extra credit | $121 to $158 | $2,611 to $2,649 |
+| None | Hypothetical credit | $1,055 | $1,055 |
+| None | No extra credit | $743 | $743 |
+| 13.5 kWh | Hypothetical credit | $616 to $688 | $2,545 to $2,618 |
+| 13.5 kWh | No extra credit | $312 to $389 | $2,241 to $2,319 |
+| 27 kWh | Hypothetical credit | $435 to $464 | $2,873 to $2,903 |
+| 27 kWh | No extra credit | $129 to $165 | $2,567 to $2,603 |
 
 Higher-cap sensitivity:
 
 | Home storage | Extra-export treatment | Balcony + portable extra saving/year | All added hardware total saving/year |
 | --- | --- | --- | --- |
-| None | Hypothetical credit | $1,357 | $1,357 |
-| None | No extra credit | $886 | $886 |
-| 13.5 kWh | Hypothetical credit | $863 to $924 | $2,827 to $2,889 |
-| 13.5 kWh | No extra credit | $389 to $469 | $2,353 to $2,433 |
-| 27 kWh | Hypothetical credit | $642 to $681 | $3,133 to $3,172 |
-| 27 kWh | No extra credit | $166 to $226 | $2,657 to $2,716 |
+| None | Hypothetical credit | $1,352 | $1,352 |
+| None | No extra credit | $885 | $885 |
+| 13.5 kWh | Hypothetical credit | $865 to $921 | $2,794 to $2,851 |
+| 13.5 kWh | No extra credit | $393 to $467 | $2,322 to $2,397 |
+| 27 kWh | Hypothetical credit | $649 to $686 | $3,087 to $3,124 |
+| 27 kWh | No extra credit | $175 to $232 | $2,613 to $2,671 |
 
 Source IDs: `combined_{cap}kw_{treatment}` without home storage; `home_{size}kwh_combined_{cap}kw_{treatment}_{order}` with it. Matched home baselines are `large_13.5kwh_11.5kw` and `large_27kwh_11.5kw`. Orders are `home_first` and `small_first`; treatments here are `credited` and `zero_credit`. New `zero_export` cases have equal bills to zero-credit cases while curtailment and physical exports differ.
 
@@ -425,14 +425,14 @@ The first column below adds home storage after the balcony-plus-portable system.
 
 | Home storage | Shared AC cap | Extra-export treatment | Home after balcony + portable: extra/year | Portable after home + PV: extra/year | Panels after home + portable: extra/year |
 | --- | --- | --- | --- | --- | --- |
-| 13.5 kWh | 0.8 kW | Hypothetical credit | $1,520 to $1,598 | $177 to $255 | $419 to $423 |
-| 13.5 kWh | 0.8 kW | No extra credit | $1,530 to $1,612 | $184 to $267 | $113 to $121 |
-| 13.5 kWh | 1.2 kW | Hypothetical credit | $1,470 to $1,532 | $208 to $270 | $631 to $640 |
-| 13.5 kWh | 1.2 kW | No extra credit | $1,467 to $1,547 | $216 to $296 | $157 to $184 |
-| 27 kWh | 0.8 kW | Hypothetical credit | $1,862 to $1,893 | $13 to $44 | $399 to $402 |
-| 27 kWh | 0.8 kW | No extra credit | $1,869 to $1,907 | $20 to $58 | $92 to $100 |
-| 27 kWh | 1.2 kW | Hypothetical credit | $1,776 to $1,815 | $20 to $58 | $600 to $607 |
-| 27 kWh | 1.2 kW | No extra credit | $1,771 to $1,830 | $27 to $87 | $124 to $152 |
+| 13.5 kWh | 0.8 kW | Hypothetical credit | $1,490 to $1,563 | $176 to $248 | $423 to $426 |
+| 13.5 kWh | 0.8 kW | No extra credit | $1,498 to $1,576 | $183 to $261 | $119 to $127 |
+| 13.5 kWh | 1.2 kW | Hypothetical credit | $1,442 to $1,499 | $205 to $261 | $635 to $644 |
+| 13.5 kWh | 1.2 kW | No extra credit | $1,438 to $1,512 | $214 to $288 | $163 to $190 |
+| 27 kWh | 0.8 kW | Hypothetical credit | $1,818 to $1,847 | $14 to $44 | $404 to $405 |
+| 27 kWh | 0.8 kW | No extra credit | $1,824 to $1,860 | $22 to $57 | $98 to $105 |
+| 27 kWh | 1.2 kW | Hypothetical credit | $1,736 to $1,773 | $20 to $57 | $606 to $611 |
+| 27 kWh | 1.2 kW | No extra credit | $1,728 to $1,786 | $28 to $86 | $131 to $157 |
 
 The matched 0.8 kW no-PV controls use `home_{size}kwh_small_0.8kw_{order}`. The 27 kWh/1.2 kW controls use the same pattern. The 13.5 kWh/1.2 kW controls are `powerwall_then_small` and `small_then_powerwall`. Those controls keep the portable output limit equal to the combined case. Changing both the portable limit and the panels would not isolate panel value.
 
@@ -444,12 +444,12 @@ These are the primary system's incremental bill offsets after home storage, unde
 
 | Home storage | Extra-export treatment | Delivery | CEA generation | PCIA | NBC | Fixed daily charge | Total extra/year |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None | Hypothetical credit | $550.49 | $477.04 | $22.21 | $7.28 | $0.00 | $1,057.02 |
-| None | No extra credit | $392.89 | $345.61 | -$4.09 | $7.28 | $0.00 | $741.69 |
-| 13.5 kWh | Hypothetical credit | $339.41 | $257.40 | $13.70 | $2.29 | $0.00 | $612.81 |
-| 13.5 kWh | No extra credit | $184.81 | $127.92 | -$7.82 | $2.29 | $0.00 | $307.21 |
-| 27 kWh | Hypothetical credit | $215.81 | $182.68 | $25.68 | $4.05 | $0.00 | $428.22 |
-| 27 kWh | No extra credit | $60.63 | $52.14 | $3.87 | $4.05 | $0.00 | $120.69 |
+| None | Hypothetical credit | $547.60 | $479.65 | $20.56 | $7.31 | $0.00 | $1,055.12 |
+| None | No extra credit | $390.92 | $349.41 | -$4.44 | $7.31 | $0.00 | $743.19 |
+| 13.5 kWh | Hypothetical credit | $336.27 | $261.86 | $15.17 | $2.45 | $0.00 | $615.75 |
+| 13.5 kWh | No extra credit | $182.45 | $133.41 | -$6.79 | $2.45 | $0.00 | $311.52 |
+| 27 kWh | Hypothetical credit | $218.58 | $186.04 | $25.76 | $4.20 | $0.00 | $434.58 |
+| 27 kWh | No extra credit | $64.24 | $56.64 | $3.79 | $4.20 | $0.00 | $128.86 |
 
 The fixed daily electric charge remains unchanged. Gas remains unchanged and excluded from this electric model.
 
@@ -461,18 +461,18 @@ The four costs below are assumed complete incremental costs, not equipment adver
 
 | Home; added system | Extra-export treatment | Five-year ceiling | Ten-year ceiling | $1,000 assumed: payback | $2,500 assumed: payback | $5,000 assumed: payback | $7,500 assumed: payback |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None; PV only | Hypothetical credit | $2,012 | $3,512 | 2.1 yr | 5.3 yr | 10.6 yr | 15.8 yr |
-| None; PV + portable | Hypothetical credit | $4,490 | $7,836 | 0.9 yr | 2.4 yr | 4.7 yr | 7.1 yr |
-| None; PV only | No extra credit | $437 | $763 | 9.7 yr | 24.3 yr | 48.6 yr | 72.9 yr |
-| None; PV + portable | No extra credit | $3,151 | $5,498 | 1.3 yr | 3.4 yr | 6.7 yr | 10.1 yr |
-| 13.5 kWh; PV only | Hypothetical credit | $1,852 | $3,232 | 2.3 yr | 5.7 yr | 11.5 yr | 17.2 yr |
-| 13.5 kWh; PV + portable | Hypothetical credit | $2,603 | $4,543 | 1.6 yr | 4.1 yr | 8.2 yr | 12.2 yr |
-| 13.5 kWh; PV only | No extra credit | $522 | $911 | 8.1 yr | 20.3 yr | 40.7 yr | 61.0 yr |
-| 13.5 kWh; PV + portable | No extra credit | $1,305 | $2,277 | 3.3 yr | 8.1 yr | 16.3 yr | 24.4 yr |
-| 27 kWh; PV only | Hypothetical credit | $1,764 | $3,079 | 2.4 yr | 6.0 yr | 12.0 yr | 18.1 yr |
-| 27 kWh; PV + portable | Hypothetical credit | $1,819 | $3,174 | 2.3 yr | 5.8 yr | 11.7 yr | 17.5 yr |
-| 27 kWh; PV only | No extra credit | $428 | $747 | 9.9 yr | 24.8 yr | 49.7 yr | 74.5 yr |
-| 27 kWh; PV + portable | No extra credit | $513 | $895 | 8.3 yr | 20.7 yr | 41.4 yr | 62.1 yr |
+| None; PV only | Hypothetical credit | $2,015 | $3,517 | 2.1 yr | 5.3 yr | 10.5 yr | 15.8 yr |
+| None; PV + portable | Hypothetical credit | $4,482 | $7,822 | 0.9 yr | 2.4 yr | 4.7 yr | 7.1 yr |
+| None; PV only | No extra credit | $456 | $796 | 9.3 yr | 23.3 yr | 46.6 yr | 69.9 yr |
+| None; PV + portable | No extra credit | $3,157 | $5,509 | 1.3 yr | 3.4 yr | 6.7 yr | 10.1 yr |
+| 13.5 kWh; PV only | Hypothetical credit | $1,870 | $3,263 | 2.3 yr | 5.7 yr | 11.4 yr | 17.0 yr |
+| 13.5 kWh; PV + portable | Hypothetical credit | $2,616 | $4,565 | 1.6 yr | 4.1 yr | 8.1 yr | 12.2 yr |
+| 13.5 kWh; PV only | No extra credit | $546 | $953 | 7.8 yr | 19.4 yr | 38.9 yr | 58.3 yr |
+| 13.5 kWh; PV + portable | No extra credit | $1,323 | $2,309 | 3.2 yr | 8.0 yr | 16.1 yr | 24.1 yr |
+| 27 kWh; PV only | Hypothetical credit | $1,785 | $3,116 | 2.4 yr | 5.9 yr | 11.9 yr | 17.8 yr |
+| 27 kWh; PV + portable | Hypothetical credit | $1,846 | $3,222 | 2.3 yr | 5.8 yr | 11.5 yr | 17.3 yr |
+| 27 kWh; PV only | No extra credit | $456 | $796 | 9.3 yr | 23.3 yr | 46.6 yr | 69.9 yr |
+| 27 kWh; PV + portable | No extra credit | $547 | $955 | 7.8 yr | 19.4 yr | 38.8 yr | 58.2 yr |
 
 Each package also stores five- and ten-year NPV for every assumed cost. Its actual installed cost, actual simple payback, and actual-cost NPV remain null. Future subscription, maintenance, replacement, downtime, and compliance costs reduce the amount available for initial equipment and installation. Backup value and VPP revenue stay separate.
 
@@ -480,23 +480,23 @@ Each package also stores five- and ten-year NPV for every assumed cost. Its actu
 
 **The three storage-only cases below have larger modeled hardware deltas under these NBT assumptions.** Credited added PV has a smaller delta. These are signed cost-ledger differences before settlement limits. They do not establish payable-bill savings or support a tariff-switch recommendation. The NEM tables and conditional price ceilings above retain their separate NEM basis.
 
-The sensitivity uses the same 35,040 intervals from 2025-07-24 through 2026-07-23. It keeps physical imports, exports, charging sources, SOC, and controller order unchanged. It prices gross imports at frozen June 2026 EV-TOU-5/CEA rates, including gross-import NBC. NEM uses positive physical interval-net NBC instead. All credited exports receive the selected NBT prices, including exports from the existing rooftop array. This is a whole-account counterfactual; it establishes no SB 868 compensation rule.
+The sensitivity uses the same 35,040 intervals from 2025-11-26 through 2026-11-25. It keeps physical imports, exports, charging sources, SOC, and controller order unchanged. It prices gross imports at frozen June 2026 EV-TOU-5/CEA rates, including gross-import NBC. NEM uses positive physical interval-net NBC instead. All credited exports receive the selected NBT prices, including exports from the existing rooftop array. This is a whole-account counterfactual; it establishes no SB 868 compensation rule.
 
 The four cases combine `NBT00` and `NBT26` with two export-credit assumptions: delivery plus generation plus the CEA $0.01/kWh bonus, or delivery plus that bonus alone. Both vintages give equal results in the priced 2026 first year. Their equality says nothing about later years. The two credit assumptions reflect unresolved CEA generation-credit interpretation. Their extrema are not rigorous bounds on settlement savings.
 
 SDG&E's methodology assigns generation export pricing to bundled customers. CEA states that Solar Impact uses the same SDG&E pricing plus its bonus. These statements leave the component interpretation unresolved. The sources were checked on 2026-10-23. [SDG&E export pricing](https://www.sdge.com/solar/solar-billing-plan/export-pricing), [CEA Solar Impact](https://thecleanenergyalliance.org/solar-impact/)
 
-Each case stores `unchanged_behavior` and `post_free_fix` baselines. Each hardware row uses its own matched behavior baseline. The following rows all use `post_free_fix`, excluding free EV scheduling. The NBT free-behavior delta is $1,238.66 under either credit assumption; the separate NEM figure remains $1,222.26. These different pricing bases cannot be added together.
+Each case stores `unchanged_behavior` and `post_free_fix` baselines. Each hardware row uses its own matched behavior baseline. The following rows all use `post_free_fix`, excluding free EV scheduling. The free EV change saves a modeled $832.37 under NBT with delivery, generation and bonus credits. With delivery and bonus alone, the modeled saving is $833.25. Under NEM, it is $813.01. These different pricing bases cannot be added together.
 
 | Fixed physical scenario | NEM modeled annual saving | NBT delivery + generation + bonus annual signed delta | NBT delivery + bonus annual signed delta |
 |---|---:|---:|---:|
-| `stream_single_default_360w`; 1.92 kWh, 0.36/1.05 kW discharge/charge | $255.33 | $356.74 | $370.93 |
-| `stream_single_conditional_800w`; 1.92 kWh, 0.8/1.05 kW | $294.94 | $428.96 | $450.09 |
-| `battery_3.84kwh`; 3.84 kWh, 1.2/1.2 kW | $666.01 | $829.82 | $863.08 |
-| `pv_0.8kw_credited`; 1 kW DC, 0.8 kW AC | $473.76 | $171.51 | $121.71 |
-| `pv_0.8kw_zero_credit`; same PV | $102.92 | $104.88 | $104.88 |
-| `combined_0.8kw_credited`; same PV plus 3.84 kWh storage | $1,057.02 | $910.17 | $886.50 |
-| `combined_0.8kw_zero_credit`; same combined system | $741.69 | $854.97 | $871.95 |
+| `stream_single_default_360w`; 1.92 kWh, 0.36/1.05 kW discharge/charge | $253.63 | $357.70 | $371.67 |
+| `stream_single_conditional_800w`; 1.92 kWh, 0.8/1.05 kW | $292.27 | $430.53 | $451.30 |
+| `battery_3.84kwh`; 3.84 kWh, 1.2/1.2 kW | $659.41 | $827.42 | $859.51 |
+| `pv_0.8kw_credited`; 1 kW DC, 0.8 kW AC | $474.46 | $174.63 | $126.02 |
+| `pv_0.8kw_zero_credit`; same PV | $107.35 | $109.35 | $109.35 |
+| `combined_0.8kw_credited`; same PV plus 3.84 kWh storage | $1,055.12 | $913.24 | $889.48 |
+| `combined_0.8kw_zero_credit`; same combined system | $743.19 | $858.68 | $874.97 |
 
 Storage assumes 20% reserve, 85% round-trip efficiency, and 10 W continuous standby, with total-meter load access. The combined system shares a 0.8 kW cap across new PV and battery discharge. Its battery settings remain 1.2/1.2 kW. These assumptions do not establish product performance or accessible circuits. `zero_credit` removes credit from all incremental meter exports, including displaced rooftop exports. `zero_export` retains the same billing channel but curtails new residual PV; its physical exports differ.
 
@@ -510,16 +510,16 @@ The block keeps `payable_bill_established`, `actual_tariff_accuracy_established`
 
 ## 10. Physical flows and monthly bills are visible
 
-The generic `battery_3.84kwh` case illustrates source accounting. Its annual modeled charges are **1,282.57 kWh from the grid** and **693.93 kWh from existing solar**. It serves **1,680.03 kWh**, with **296.48 kWh conversion loss** plus **87.60 kWh continuous AC standby**. These are modeled flows, not measured product performance.
+The generic `battery_3.84kwh` case illustrates source accounting. Its annual modeled charges are **1,296.25 kWh from the grid** and **675.99 kWh from existing solar**. It serves **1,676.40 kWh**, with **295.84 kWh conversion loss** plus **87.60 kWh continuous AC standby**. These are modeled flows, not measured product performance.
 
-Its modeled equivalent full cycles are **1.30/day**. Its peak import rises from **20.16 to 20.17 kW**. The 13.5 kWh scheduled case reaches **22.83 kW**. Cheap-hour charging does not prove service headroom. An electrician needs the actual simultaneous loads and charging topology.
+Its modeled equivalent full cycles are **1.30/day**. Its peak import rises from **17.62 to 17.71 kW**. The 13.5 kWh scheduled case reaches **21.47 kW**. Cheap-hour charging does not prove service headroom. An electrician needs the actual simultaneous loads and charging topology.
 
 | Bill component, generic 3.84 kWh case | Modeled annual saving; negative means added cost |
 |---|---|
-| `delivery_usd` | $365.03 |
-| `generation_usd` | $311.55 |
-| `pcia_usd` | $-16.26 |
-| `nbc_usd` | $5.68 |
+| `delivery_usd` | $360.88 |
+| `generation_usd` | $309.73 |
+| `pcia_usd` | -$16.63 |
+| `nbc_usd` | $5.43 |
 | `fixed_usd` | $0.00 |
 
 PCIA is the power charge indifference adjustment. NBC means non-bypassable charges. The NBC row uses positive physical interval net, including physical exports that receive no credit. Exact billing-replication limits remain as stated in §4. The unchanged daily electric charge and gas costs do not disappear through storage.
@@ -530,11 +530,7 @@ The endpoints are partial calendar months. All scenarios' complete bill componen
 
 | Calendar month | After free fix, before hardware | Generic 3.84 kWh battery |
 |---|---|---|
-| 2025-07 | $88.41 | $70.07 |
-| 2025-08 | $502.34 | $432.71 |
-| 2025-09 | $541.98 | $472.07 |
-| 2025-10 | $433.40 | $356.67 |
-| 2025-11 | $287.26 | $245.77 |
+| 2025-11 | $42.47 | $35.72 |
 | 2025-12 | $344.48 | $295.94 |
 | 2026-01 | $313.92 | $263.33 |
 | 2026-02 | $230.37 | $188.20 |
@@ -542,7 +538,11 @@ The endpoints are partial calendar months. All scenarios' complete bill componen
 | 2026-04 | $141.77 | $94.25 |
 | 2026-05 | $130.59 | $87.81 |
 | 2026-06 | $263.59 | $200.99 |
-| 2026-07 | $185.01 | $141.17 |
+| 2026-07 | $305.09 | $242.03 |
+| 2026-08 | $454.63 | $386.44 |
+| 2026-09 | $415.92 | $346.71 |
+| 2026-10 | $545.08 | $472.07 |
+| 2026-11 | $214.29 | $181.17 |
 
 Synthetic tests cover conservation, reserve/power/shared caps, empty/full batteries, absent load/generation, simultaneous meter channels, annual SOC, DST, missing inputs, and controller overlap. The generator fails on absent required evidence or failed production checks. Reproduction commands and pipeline gates appear in [TECHNICAL.md](../TECHNICAL.md). A successful model run does not establish product eligibility or measured circuit performance.
 
@@ -558,10 +558,10 @@ These are assumed costs, not quotes. Higher rungs also show cost-overrun exposur
 
 | Assumed complete installed cost | Simple asset payback | 5-year NPV | 10-year NPV |
 |---|---|---|---|
-| $1,000.00 | 1.50 years | $1,829.13 | $3,937.18 |
-| $2,500.00 | 3.75 years | $329.13 | $2,437.18 |
-| $5,000.00 | 7.50 years | $-2,170.87 | $-62.82 |
-| $7,500.00 | 11.25 years | $-4,670.87 | $-2,562.82 |
+| $1,000.00 | 1.52 years | $1,801.12 | $3,888.31 |
+| $2,500.00 | 3.79 years | $301.12 | $2,388.31 |
+| $5,000.00 | 7.58 years | -$2,198.88 | -$111.69 |
+| $7,500.00 | 11.37 years | -$4,698.88 | -$2,611.69 |
 
 ### Hypothetical tariff and availability stresses
 
@@ -569,19 +569,19 @@ The tariff stresses rebill both baseline and hardware flows. They scale non-supe
 
 | Spread relative to frozen case | Annual saving | 5-year ceiling | 10-year ceiling |
 |---|---|---|---|
-| 0.5× | $312.93 | $1,329.29 | $2,319.79 |
-| 0.75× | $489.47 | $2,079.21 | $3,628.48 |
-| 1.25× | $842.54 | $3,579.04 | $6,245.88 |
+| 0.5× | $309.35 | $1,314.08 | $2,293.24 |
+| 0.75× | $484.38 | $2,057.60 | $3,590.77 |
+| 1.25× | $834.44 | $3,544.64 | $6,185.84 |
 
-An 80% cashflow availability assumption lowers the generic 3.84 kWh ceilings to **$2,263.30/$3,949.75** for five/ten years. A separate physical scenario disconnects the battery for each month's first three days. It saves **$599.01/year**; this is not the same operation as a cashflow multiplier.
+An 80% cashflow availability assumption lowers the generic 3.84 kWh ceilings to **$2,240.90/$3,910.65** for five/ten years. A separate physical scenario disconnects the battery for each month's first three days. It saves **$593.75/year**; this is not the same operation as a cashflow multiplier.
 
-At fixed 3.84 kWh, reserve assumptions of 10/20/30% give **$742.43/$666.01/$581.47 per year**. Efficiency assumptions of 80/85/90% give **$630.64/$666.01/$699.56**. Standby assumptions of 0/10/30 W give **$696.48/$666.01/$603.02**. None substitutes for measured hardware losses.
+At fixed 3.84 kWh, reserve assumptions of 10/20/30% give **$735.63/$659.41/$576.00 per year**. Efficiency assumptions of 80/85/90% give **$624.02/$659.41/$693.01**. Standby assumptions of 0/10/30 W give **$690.04/$659.41/$596.59**. None substitutes for measured hardware losses.
 
-Solar-only, grid-only, and mixed charging give **$434.85/$764.41/$666.01 per year** for that case. A simple mixed controller can perform worse than grid-only because it diverts credited exports and follows different charging priorities. This is a controller result, not a claim that solar charging is intrinsically inferior.
+Solar-only, grid-only, and mixed charging give **$435.35/$758.35/$659.41 per year** for that case. A simple mixed controller can perform worse than grid-only because it diverts credited exports and follows different charging priorities. This is a controller result, not a claim that solar charging is intrinsically inferior.
 
 ### The 2030 transition needs a cost case, not an assumed shutdown
 
-Assume hypothetical 2027 commissioning. Continued lawful operation without extra cost keeps the generic 3.84 kWh ceilings at **$2,829.13/$4,937.18**. An assumed $500 compliance cost in year four lowers them to **$2,417.78/$4,525.83**. An assumed $1,500 cost lowers them to **$1,595.07/$3,703.13**.
+Assume hypothetical 2027 commissioning. Continued lawful operation without extra cost keeps the generic 3.84 kWh ceilings at **$2,801.12/$4,888.31**. An assumed $500 compliance cost in year four lowers them to **$2,389.77/$4,476.96**. An assumed $1,500 cost lowers them to **$1,567.07/$3,654.25**.
 
 These cases continue operation. Neither cost is a quote or legal determination. Restricted operation, delayed adoption, future tariffs, and possible later obligations remain scenario questions. The sunset creates uncertainty; it does not establish a present extra approval requirement or known future compliance cost. A purchaser can weigh that uncertainty without a guaranteed post-2029 outcome.
 
@@ -657,7 +657,7 @@ Large DP3/Ultra X PDFs exceeded the web reader's size limit; the manufacturer PD
 
 ## Decision comparison: price the accessible storage and each added component
 
-The following comparison assumes supported whole-meter access under the generic schedule. The DPU-shaped two-battery case saves $1,874/yr at an advertised $6,199. The higher-output Ultra X-shaped case saves $1,874/yr at $7,999. Their nearly equal savings give little bill-savings reason to pay for the extra output under this schedule.
+The following comparison assumes supported whole-meter access under the generic schedule. The DPU-shaped two-battery case saves $1,841/yr at an advertised $6,199. The higher-output Ultra X-shaped case saves $1,841/yr at $7,999. Their nearly equal savings give little bill-savings reason to pay for the extra output under this schedule.
 The DPU connection and measured eligible load decide whether that comparison applies. Request a complete supported-storage quote if whole-meter access and these controls are feasible. If only a selected appliance is accessible, measure that appliance first. The evaluated US STREAM Ultra has a small budget and unavailable stock. Its separate feed-in case differs from the generic combined system and the European STREAM Ultra X proxy.
 
 The [European equipment comparison](#european-equipment-as-a-proxy-for-future-us-designs) tests a future feed-in route with its own output caps and evening schedule. Keep its cost assumptions and savings separate from this whole-meter comparison. A purchase still needs a supported design. The joint home-storage cases remain in §9.
@@ -668,19 +668,19 @@ Keep the existing rooftop after the free schedule change as the no-purchase base
 
 | Scenario | Saving/year | Five-year total initial-cost ceiling | Ten-year total initial-cost ceiling |
 | --- | --- | --- | --- |
-| `pv_0.8kw_credited` | $473.76 | $2,012.49 | $3,512.05 |
-| `pv_0.8kw_zero_credit` | $102.92 | $437.21 | $762.98 |
-| `battery_power_0.8kw` | $601.20 | $2,553.86 | $4,456.80 |
-| `combined_0.8kw_credited` | $1,057.02 | $4,490.10 | $7,835.79 |
-| `combined_0.8kw_zero_credit` | $741.69 | $3,150.62 | $5,498.24 |
-| `large_13.5kwh_11.5kw` | $1,964.18 | $8,343.65 | $14,560.72 |
-| `large_27kwh_11.5kw` | $2,490.47 | $10,579.30 | $18,462.21 |
+| `pv_0.8kw_credited` | $474.46 | $2,015.45 | $3,517.21 |
+| `pv_0.8kw_zero_credit` | $107.35 | $456.01 | $795.80 |
+| `battery_power_0.8kw` | $597.76 | $2,539.21 | $4,431.24 |
+| `combined_0.8kw_credited` | $1,055.12 | $4,482.06 | $7,821.76 |
+| `combined_0.8kw_zero_credit` | $743.19 | $3,157.02 | $5,509.39 |
+| `large_13.5kwh_11.5kw` | $1,929.66 | $8,197.03 | $14,304.85 |
+| `large_27kwh_11.5kw` | $2,438.23 | $10,357.40 | $18,074.96 |
 
 Home-storage and receptacle-PV are different connection tracks. The canonical price-aware/no-standing-reserve purchase result stays separate. A standing-reserve exploratory delta cannot be added to canonical savings. Five-/ten-year ceilings assume continued operation throughout the horizon.
 
-Price panels against their own saving. After matched 0.8 kW portable output, panels add $456/yr with hypothetical extra credit or $140/yr without it. Their five-/ten-year extra-cost ceilings are $1,936/$3,379 or $597/$1,041, respectively. The supported export treatment and measured placement yield decide which panel budget applies. The AC-coupled proxy clips production before storage. These budgets exclude direct-DC clipping recovery. Exact equipment topology remains unproved.
-After 27 kWh home storage plus credited PV, portable storage adds only $13 to $44/yr. Its own ten-year extra-cost ceiling is $96 to $328. Controller priority sets this range; it is not uncertainty bounds. Price each addition separately; standalone savings cannot be added.
-A different increment can support more cost: the DPU-shaped second battery adds $803/yr. Its advertised $2,000 increment leaves $1,413 at five years or $3,956 at ten years before other costs. This holds the same generic connection and power assumptions; it is not an installed expansion quote.
+Price panels against their own saving. After matched 0.8 kW portable output, panels add $457/yr with hypothetical extra credit or $145/yr without it. Their five-/ten-year extra-cost ceilings are $1,943/$3,391 or $618/$1,078, respectively. The supported export treatment and measured placement yield decide which panel budget applies. The AC-coupled proxy clips production before storage. These budgets exclude direct-DC clipping recovery. Exact equipment topology remains unproved.
+After 27 kWh home storage plus credited PV, portable storage adds only $14 to $44/yr. Its own ten-year extra-cost ceiling is $106 to $326. Controller priority sets this range; it is not uncertainty bounds. Price each addition separately; standalone savings cannot be added.
+The DPU-shaped second battery adds $786/yr. Its advertised $2,000 increment leaves $1,339 at five years or $3,828 at ten years before other costs. The model holds connection and power assumptions constant. An installed expansion still needs a quote.
 
 ### Equipment-only allowances and ownership exposure
 
@@ -690,14 +690,14 @@ These eight exact variant observations date to October 23, 2026. The model IDs d
 
 | Advertised variant | Generic scenario | Equipment floor | Five-year remaining allowance | Ten-year remaining allowance |
 | --- | --- | --- | --- | --- |
-| [STREAM; default feed-in](https://us.ecoflow.com/products/stream-ultra.js) | `stream_single_default_360w` | $1,399 | -$314.40 | $493.77 |
-| [STREAM; conditional feed-in](https://us.ecoflow.com/products/stream-ultra.js) | `stream_single_conditional_800w` | $1,399 | -$146.11 | $787.46 |
-| [DP3; bare equipment](https://us.ecoflow.com/products/delta-pro-3-portable-power-station.js) | `large_4.096kwh_4kw` | $2,799 | $210.82 | $2,453.51 |
-| [DPU; bare equipment](https://us.ecoflow.com/products/delta-pro-ultra.js) | `large_6.144kwh_7.2kw` | $4,199 | $348.11 | $3,736.27 |
-| [DPU + Smart Home Panel 2](https://us.ecoflow.com/products/delta-pro-ultra.js) | `large_6.144kwh_7.2kw` | $5,499 | -$951.89 | $2,436.27 |
-| [DPU; two batteries, no panel](https://us.ecoflow.com/products/delta-pro-ultra.js) | `large_12.288kwh_7.2kw` | $6,199 | $1,761.09 | $7,692.36 |
-| [Ultra X; bare equipment](https://us.ecoflow.com/products/delta-pro-ultra-x.js) | `large_12.288kwh_12kw` | $7,999 | -$38.41 | $5,893.24 |
-| [Ultra X + Smart Home Panel 3](https://us.ecoflow.com/products/delta-pro-ultra-x.js) | `large_12.288kwh_12kw` | $10,999 | -$3,038.41 | $2,893.24 |
+| [STREAM; default feed-in](https://us.ecoflow.com/products/stream-ultra.js) | `stream_single_default_360w` | $1,399 | -$321.59 | $481.22 |
+| [STREAM; conditional feed-in](https://us.ecoflow.com/products/stream-ultra.js) | `stream_single_conditional_800w` | $1,399 | -$157.49 | $767.60 |
+| [DP3; bare equipment](https://us.ecoflow.com/products/delta-pro-3-portable-power-station.js) | `large_4.096kwh_4kw` | $2,799 | $175.41 | $2,391.71 |
+| [DPU; bare equipment](https://us.ecoflow.com/products/delta-pro-ultra.js) | `large_6.144kwh_7.2kw` | $4,199 | $281.61 | $3,620.22 |
+| [DPU + Smart Home Panel 2](https://us.ecoflow.com/products/delta-pro-ultra.js) | `large_6.144kwh_7.2kw` | $5,499 | -$1,018.39 | $2,320.22 |
+| [DPU; two batteries, no panel](https://us.ecoflow.com/products/delta-pro-ultra.js) | `large_12.288kwh_7.2kw` | $6,199 | $1,620.96 | $7,447.81 |
+| [Ultra X; bare equipment](https://us.ecoflow.com/products/delta-pro-ultra-x.js) | `large_12.288kwh_12kw` | $7,999 | -$178.54 | $5,648.68 |
+| [Ultra X + Smart Home Panel 3](https://us.ecoflow.com/products/delta-pro-ultra-x.js) | `large_12.288kwh_12kw` | $10,999 | -$3,178.54 | $2,648.68 |
 
 The remaining allowance pays for every omitted connection, tax, freight, labor, service and ownership cost. Negative allowances remain negative. STREAM is unavailable in the dated observation. Its default/conditional output cases do not establish a qualifying system certificate or supported access to both service legs.
 
@@ -707,23 +707,23 @@ The U.S. warranty policy, checked October 23, 2026, gives STREAM units ten years
 
 ### Operating and monthly explanation
 
-The matched portable-only case buys 1,271 kWh of grid charging and diverts 540 kWh of existing solar. It delivers 1,540 kWh, loses 272 kWh in conversion and uses 87.6 kWh in standby. Annual imports are 23,196 kWh and physical/credited exports are 9,423 kWh. Delivered energy is not dollar saving.
-With panels and no extra credit, the battery charges from 1,261 grid, 339 existing-solar and 169 new-solar kWh. It delivers 1,505 kWh, loses 266 kWh and uses 87.6 kWh in standby. Imports are 22,943 kWh; physical exports are 10,807 kWh, but only 9,624 kWh receive modeled credit.
-Cheap-hour charging does not cut the annual peak. The no-hardware peak is 20.16 kW. The table shows tariff-season contributions. The [report's operating comparison](../index.html#balcony-operating-results) shows each hardware peak. Summer and winter together cover the observation year, not weather uncertainty.
+The matched portable-only case buys 1,279 kWh of grid charging and diverts 528 kWh of existing solar. It delivers 1,536 kWh, loses 271 kWh in conversion and uses 87.6 kWh in standby. Annual imports are 22,866 kWh and physical/credited exports are 9,422 kWh. Delivered energy is not dollar saving.
+With panels and no extra credit, the battery charges from 1,267 grid, 331 existing-solar and 164 new-solar kWh. It delivers 1,498 kWh, loses 264 kWh and uses 87.6 kWh in standby. The model records 22,602 kWh of imports and 10,808 kWh of physical exports. Only 9,619 kWh receive credit.
+In these five cases, cheap-hour charging does not cut the annual peak. The no-hardware peak is 17.62 kW. The table shows tariff-season contributions. The [report's operating comparison](../index.html#balcony-operating-results) shows each hardware peak. Summer and winter together cover the observation year, not weather uncertainty.
 
 | Scenario | Summer saving contribution | Winter saving contribution |
 | --- | --- | --- |
-| `battery_power_0.8kw` | $308.89 | $292.32 |
-| `combined_0.8kw_zero_credit` | $387.66 | $354.03 |
-| `combined_0.8kw_credited` | $554.90 | $502.12 |
-| `large_13.5kwh_11.5kw` | $1,059.16 | $905.03 |
-| `home_13.5kwh_combined_0.8kw_zero_credit_home_first` | $1,255.58 | $1,015.82 |
+| `battery_power_0.8kw` | $306.49 | $291.27 |
+| `combined_0.8kw_zero_credit` | $390.33 | $352.87 |
+| `combined_0.8kw_credited` | $552.57 | $502.55 |
+| `large_13.5kwh_11.5kw` | $1,033.13 | $896.53 |
+| `home_13.5kwh_combined_0.8kw_zero_credit_home_first` | $1,235.18 | $1,006.00 |
 
-All thirteen monthly differences appear in `decision_support.operating_cases[].monthly_savings_usd`. They subtract each hardware bill from the matching post-free-fix bill. The partial July 2025 and July 2026 buckets stay separate. The annual sum includes both; neither bucket is annualized. Tariff seasons use `rates.SUMMER_MONTHS`. Display rounding can leave a cent difference.
+All thirteen monthly differences appear in `decision_support.operating_cases[].monthly_savings_usd`. They subtract each hardware bill from the matching post-free-fix bill. The partial November 2025 and November 2026 buckets stay separate. The annual sum includes both; neither bucket is annualized. Tariff seasons use `rates.SUMMER_MONTHS`. Display rounding can leave a cent difference.
 
-For the separate generic 3.84 kWh/1.2 kW storage case, solar-only/grid-only/mixed charging saves $435/$764/$666/yr. Grid-only beats this simple mixed policy because charging priorities and forgone export credits matter. It does not prove that grid-only is best for every controller or connection.
-For that same standalone case, reserve from 10% to 30% changes saving from $742 to $581/yr. Standby from 0 W to 30 W changes it from $696 to $603/yr. These are separate one-variable stresses; they do not describe combined downside or joint-system results. Measure actual losses and controls before a product quote.
-Present-NBT repricing gives the matched portable-only row $752 to $779 and credited PV-only $122 to $172 in annual signed ledger deltas before settlement. It reprices the whole account's unchanged flows, including existing rooftop exports. It does not optimize NBT dispatch or establish payable-bill savings, an NBT price ceiling, NPV or payback. NEM retained with no extra credit is a different case.
+For the separate generic 3.84 kWh/1.2 kW storage case, solar-only/grid-only/mixed charging saves $435/$758/$659/yr. Grid-only beats this simple mixed policy because charging priorities and forgone export credits matter. It does not prove that grid-only is best for every controller or connection.
+For that same standalone case, reserve from 10% to 30% changes saving from $736 to $576/yr. Standby from 0 W to 30 W changes it from $690 to $597/yr. The model changes one input at a time. These cases do not measure combined losses or joint-system results. Measure actual losses and controls before a product quote.
+Present-NBT repricing gives the matched portable-only row $753 to $779 and credited PV-only $126 to $175 in annual signed ledger deltas before settlement. It reprices the whole account's unchanged flows, including existing rooftop exports. It does not optimize NBT dispatch or establish payable-bill savings, an NBT price ceiling, NPV or payback. NEM retained with no extra credit is a different case.
 The 3.84 kWh portable runtime example gives 9.14 hours at a constant 300 W from full charge to reserve, or 2.28 hours from the reserve if outage control releases it. It includes assumed standby and conversion loss with zero rooftop recharge. These are arithmetic runtimes, not measured appliance or household outage coverage. Supported outlets, transfer design and measured startup demand decide which loads work.
 
 The retained tariff-spread, physical downtime, PV-shape and compliance-cost results in §§9–11 remain separate sensitivities. They do not establish a joint adverse-case outcome, measured site yield, or a future tariff forecast.

@@ -122,7 +122,10 @@ RETIRED_FIGURES = [
     "$1,982",                  # TOU-DR1 margin (now $1,990)
     "$2,329",                  # TOU-DR2 margin (now $2,338)
     "$1,609",                  # EV-TOU-2 margin, with battery (now $1,612)
-    "8.5 yr",                  # evening-only battery payback (now 8.4 yr)
+    # "8.5 yr" stood here as a superseded evening-only battery payback. It is
+    # now a current figure (the 35 kWh row of the section 6 sizing table,
+    # battery_sizing_curve.json asset_alone_payback_years 8.51), so the entry
+    # is removed as the note above directs.
     # Issue #189. The grid top-up cost stopped being an asserted constant and
     # became a DERIVED figure, currently 14.023¢. It belongs in this group and
     # not the one above: the method that produces it is the current one, and it
@@ -2219,7 +2222,13 @@ def case_all_three_sections_price_the_always_on_load_the_same_way():
         f"data/deep_results.json:phantom publishes a dollar figure again ({sorted(dp)}); "
         "this load is priced in data/quiet_night_floor.json, through rates.py, two ways")
     for who, value in retired:
-        assert value not in HTML, (
+        # A figure, not a substring: "1,821.0 kWh" holds the characters of
+        # "1.0 kW" and is another quantity. The value must stand alone -- no
+        # digit, comma or point before it, no letter after its unit.
+        standalone = re.compile(rf"(?<![\d,.]){re.escape(value)}(?![A-Za-z])")
+        assert standalone.search(f"a floor of {value}."), value
+        assert not standalone.search(f"it places 9,{value}h in other hours"), value
+        assert not standalone.search(HTML), (
             f"the report states {value!r}, which is {who} -- a superseded workpaper "
             "(TECHNICAL.md §3.5/§3.11), not the published figure for this load")
     return (f"§0, §9 and §13 all state the same {len(shared)} floor figures from "
@@ -2293,8 +2302,12 @@ def case_irreducible_bill_figures_match_the_artifact():
     base = ib["baseline_floor"]
     pf = ib["package_floor_fractions"]
 
+    # The audited year's fixed charge is the artifact's own figure for its
+    # twelve statements, never a typed dollar amount.
+    audited_fixed = re.escape(_fmt_usd2(ib["twelve_month_floor"]["strictly_irreducible_usd"]))
     m = re.search(
-        r'<p class="small"><b>The audited year\x27s fixed charge was \$264\.10.*?</p>\s*<p class="small">At June 1, 2026 rates.*?</p>\s*<p class="small">Together these charges.*?</p>',
+        r'<p class="small"><b>The audited year\x27s fixed charge was ' + audited_fixed
+        + r'/yr.*?</p>\s*<p class="small">At June 1, 2026 rates.*?</p>\s*<p class="small">Together these charges.*?</p>',
         HTML, re.S)
     assert m, "§7 irreducible-bill-floor paragraphs not found in index.html"
     section = m.group(0)
@@ -3020,20 +3033,83 @@ def case_reprice_by_vintage_note_matches_the_artifact():
     assert m, "§7 'Model vs. actual' note not found in index.html"
     note = m.group(0)
 
+    def moved(amount):
+        """A change in modeled cost as the note prints it: the artifact's own
+        sign, and no sign on an amount that is $0.00 to the cent."""
+        if round(amount, 2) == 0:
+            return _fmt_usd2(0.0)
+        return ("−" if amount < 0 else "+") + _fmt_usd2(abs(amount))
+
     checks = [
         ("Actual current charges total", _fmt_usd2(rv["actual_total_sum"])),
         ("The NEM model gives", _fmt_usd2(rv["native_window_total"])),
-        ("changes modeled cost by", f"−{_fmt_usd2(abs(rv['window_effect']))}"),
-        ("next term changes modeled cost by", f"−{_fmt_usd2(abs(rv['generation_tou_window_effect']))}"),
+        ("changes modeled cost by", moved(rv["window_effect"])),
+        ("next term changes modeled cost by", moved(rv["generation_tou_window_effect"])),
         ("Billed TOU-only generation dollars are", f"{_fmt_usd2(abs(rv['generation_clean_tou_effect']))} below"),
         ("A", f"+{_fmt_usd2(rv['delivery_pcia_restart_artifact_usd'])}"),
         ("Clean Impact Plus adds", _fmt_usd2(rv['cip_adder_usd'])),
         ("The state surcharge tax adds", _fmt_usd2(rv['state_surcharge_tax_usd'])),
-        ("Historical fixed charges change modeled cost by", f"−{_fmt_usd2(abs(rv['fixed_charge_vintage_effect']))}"),
-        ("read from the bills, change it by", f"−{_fmt_usd2(abs(rv['delivery_vintage_effect']))}"),
-        ("changes explain", f"−{_fmt_usd2(abs(rv['total_vintage_effect']))}"),
-        ("The remaining", f"−{_fmt_usd2(abs(rv['residual_total']))}"),
+        ("Historical fixed charges change modeled cost by", moved(rv["fixed_charge_vintage_effect"])),
+        ("read from the bills, change it by", moved(rv["delivery_vintage_effect"])),
+        ("changes explain", moved(rv["total_vintage_effect"])),
+        ("The remaining", moved(rv["residual_total"])),
     ]
+    # A TERM THE ARTIFACT PRICES AT $0.00 EXPLAINS NO SHARE OF THE GAP (issue
+    # #325). The window term is zero exactly when the model year and the bill
+    # audit hold the same days, and the fixed-charge term is zero when no
+    # audited period billed the fee the charge replaced. The note must then say
+    # so in words and print no share beside the amount; with a real amount it
+    # must print that amount's share.
+    gap_usd = rv["native_window_total"] - rv["actual_total_sum"]
+    same_days = rv["meta"]["bill_window"] == rv["meta"]["native_window"]
+    assert same_days == (round(rv["window_effect"], 2) == 0), rv["window_effect"]
+    floor = json.loads((ROOT / "data" / "irreducible_bill.json").read_text())["twelve_month_floor"]
+    no_fee_period = round(floor["strictly_irreducible_monthly_service_fee_usd"], 2) == 0
+
+    def zero_term_failures(text):
+        found = []
+        for key, anchor, is_zero, words, wrong in (
+                ("window_effect", "changes modeled cost by", same_days,
+                 "The actual and modeled totals cover the same 365 days.",
+                 "cover different 365-day windows"),
+                ("fixed_charge_vintage_effect",
+                 "Historical fixed charges change modeled cost by", no_fee_period,
+                 "none billed the Monthly Service Fee",
+                 "switch from the Monthly Service Fee")):
+            at = text.find(anchor)
+            if at == -1:
+                found.append(f"anchor {anchor!r} is gone")
+                continue
+            sentence = re.split(r"(?<=[.!?])(?:\s|</p>)", text[at:], maxsplit=1)[0]
+            if is_zero:
+                if round(rv[key], 2) != 0:
+                    found.append(f"{key} is {rv[key]}, yet its premise says it is zero")
+                if words not in text or wrong in text:
+                    found.append(f"{key} is $0.00 and the note does not say {words!r}")
+                if "%" in sentence:
+                    found.append(f"{key} is $0.00 and the note gives it a share: {sentence!r}")
+            else:
+                share = f"about {abs(rv[key]) / gap_usd * 100:.1f}%"
+                if share not in sentence:
+                    found.append(f"{key}: {share} of the gap not stated in {sentence!r}")
+                if words in text:
+                    found.append(f"{key} is not zero and the note says {words!r}")
+        return found
+
+    assert not zero_term_failures(note), "\n  " + "\n  ".join(zero_term_failures(note))
+    if same_days:
+        assert floor["window_period_count"] == rv["meta"]["n_periods"]
+        assert zero_term_failures(note.replace(
+            "The actual and modeled totals cover the same 365 days.",
+            "The actual and modeled totals cover different 365-day windows.")), (
+            "a note that denies the shared window passed")
+        assert zero_term_failures(note.replace(
+            "changes modeled cost by $0.00, so", "changes modeled cost by $0.00, about 3.3% "
+            "of that difference, so", 1)), "a share printed beside a $0.00 term passed"
+    if no_fee_period:
+        assert zero_term_failures(note.replace(
+            "none billed the Monthly Service Fee", "one billed the Monthly Service Fee")), (
+            "a note that describes a fee period inside the audit passed")
     # Each anchor is searched for STARTING right after the previous anchor's
     # own position (not from the top of the note each time), and its value
     # must appear within a short window after it -- this both disambiguates
@@ -3057,9 +3133,15 @@ def case_reprice_by_vintage_note_matches_the_artifact():
     # the TOU calendar; the note must say the same and must not name window
     # shape as the cause. The identity is checked here in whole cents.
     assert rv["generation_clean_tou_effect"] < 0 < rv["delivery_pcia_restart_artifact_usd"]
-    assert (round(rv["generation_clean_tou_effect"] * 100)
-            + round(rv["delivery_pcia_restart_artifact_usd"] * 100)
-            == round(rv["generation_tou_window_effect"] * 100)), "the term's two parts do not add up"
+    # The identity holds on the artifact's unrounded leaves. Each printed
+    # figure is rounded to the cent on its own, so the three printed amounts
+    # may differ from an exact sum by one cent of rounding and no more.
+    assert abs(rv["generation_clean_tou_effect"] + rv["delivery_pcia_restart_artifact_usd"]
+               - rv["generation_tou_window_effect"]) < 1e-6, "the term's two parts do not add up"
+    assert abs(round(rv["generation_clean_tou_effect"] * 100)
+               + round(rv["delivery_pcia_restart_artifact_usd"] * 100)
+               - round(rv["generation_tou_window_effect"] * 100)) <= 1, (
+        "the printed parts differ from the printed term by more than one cent of rounding")
     for field in ("generation_tou_window_effect_meaning", "generation_clean_tou_effect_meaning"):
         assert "no run changes only the tou calendar" in rv[field].lower(), rv[field]
     for limit in ("It is a measured difference between billed and modeled dollars; its cause "
@@ -6972,7 +7054,11 @@ GLOSSARY = (ROOT / "GLOSSARY.md").read_text()
 _CARBON_RATIO_RE = re.compile(r"([\d.]+)× cleaner")
 # The two whole-home-load figures §1 reconciles, and the gap it states.
 _LOAD_BALANCE_RE = re.compile(r"Whole-home load is <b>([\d,]+) kWh/yr</b>")
-_LOAD_CT_RE = re.compile(r"SAM8760 load series totals ([\d,]+) kWh, 57 kWh \(([\d.]+)%\) below")
+# The saved load total, its distance from the energy balance in kWh and in
+# percent, and the side it sits on. All three are read off the page and
+# checked against each other and against the balance; none is typed here.
+_LOAD_CT_RE = re.compile(
+    r"SAM8760 load series totals ([\d,]+) kWh, ([\d,]+) kWh \(([\d.]+)%\) (below|above)")
 # The naive degradation band appears in two separate report sentences.
 _NAIVE_BAND_RES = (
     re.compile(r"decline of about ([\d.]+) to ([\d.]+)% per year"),
@@ -7089,10 +7175,24 @@ def case_whole_home_load_names_both_derivations_and_states_their_gap():
     ct_kwh = float(ct.group(1).replace(",", ""))
     balance_kwh = float(rendered.replace(",", ""))
     expected_gap = f"{abs(balance_kwh - ct_kwh) / balance_kwh * 100:.1f}"
-    assert ct.group(2) == expected_gap, (
-        f"§1 says the consumption CT reads {ct.group(2)}% below the energy balance, but "
+    assert ct.group(3) == expected_gap, (
+        f"§1 says the consumption CT reads {ct.group(3)}% from the energy balance, but "
         f"{ct.group(1)} against {rendered} is {expected_gap}% -- the stated agreement "
         "does not match the two figures it is between")
+    # The kWh difference and its direction are the same two figures' difference.
+    assert float(ct.group(2).replace(",", "")) == round(abs(balance_kwh - ct_kwh)), (
+        f"§1 states a {ct.group(2)} kWh difference; {ct.group(1)} against {rendered} is "
+        f"{abs(balance_kwh - ct_kwh):,.0f} kWh")
+    assert ct.group(4) == ("below" if ct_kwh < balance_kwh else "above"), (
+        f"§1 puts the saved load total {ct.group(4)} the energy balance; {ct.group(1)} "
+        f"against {rendered} says otherwise")
+    for wrong_kwh, wrong_side in ((str(int(ct.group(2).replace(",", "")) + 9), ct.group(4)),
+                                  (ct.group(2), "above" if ct.group(4) == "below" else "below")):
+        mutant = _LOAD_CT_RE.search(HTML.replace(
+            f"{ct.group(2)} kWh ({ct.group(3)}%) {ct.group(4)}",
+            f"{wrong_kwh} kWh ({ct.group(3)}%) {wrong_side}"))
+        assert mutant and (mutant.group(2), mutant.group(4)) != (ct.group(2), ct.group(4)), (
+            "the load-total sentence could not be mutated; the check above has no site")
     return (f"§1 and §2 publish one whole-home load ({rendered} kWh/yr, the "
             f"ANNUAL_LOAD_KWH energy balance {terms}), with the consumption CT's "
             f"{ct.group(1)} kWh named as corroboration {expected_gap}% away")
@@ -8944,7 +9044,14 @@ def case_decision_depth_views_keep_cost_basis_months_and_tracks():
     ownership = [c for _,c in reader.tables['balcony-ownership-results'] if c[0] != 'Bare equipment case']
     assert any(c[4].startswith('-$') for c in ownership)
     monthly = [c for _,c in reader.tables['balcony-monthly-results']][1:]
-    assert len(monthly) == 14 and monthly[0][0] == '2025-07' and monthly[-2][0] == '2026-07'
+    # The months are the study's own: every month of its window, first and
+    # last included, and one annual row after them.
+    months = list(d['operating_cases'][0]['monthly_savings_usd'])
+    basis = study['chart_data']['basis']
+    assert months[0] == basis['window_start'][:7] and months[-1] == basis['window_end'][:7], (
+        months[0], months[-1], basis['window_start'], basis['window_end'])
+    assert (len(monthly) == len(months) + 1 and monthly[0][0] == months[0]
+            and monthly[-2][0] == months[-1]), (len(monthly), monthly[0][0], monthly[-2][0])
     for cells,month in zip(monthly[:-1],d['operating_cases'][0]['monthly_savings_usd']):
         assert cells == [month] + [_balcony_expected_money(c['monthly_savings_usd'][month],2) for c in d['operating_cases']]
     assert monthly[-1][1:] == [_balcony_expected_money(c['annual_savings_usd'],2) for c in d['operating_cases']]
@@ -9333,7 +9440,11 @@ def _issue_321_expectations():
             ("EV long delays",
              f"It places {da['kwh_delayed_over_12h']:,.1f} kWh more than 12 hours later and "
              f"{da['kwh_delayed_over_24h']:,.1f} kWh more than 24 hours later."),
+            # A year in which the shift places nothing earlier than its source
+            # says so in words; a year that does states the amount.
             ("EV backward placement",
+             "It places no energy earlier than its source."
+             if da["kwh_placed_earlier_than_source"] == 0 else
              f"places {da['kwh_placed_earlier_than_source']:,.1f} kWh earlier than its source."),
             ("EV seeded draw",
              f"It selects {b['sessions_selected']} of the {b['sessions_detected']} sessions, and "
@@ -9347,16 +9458,40 @@ def _issue_321_expectations():
              f"{br['detection']['ev_kwh_total']:,.0f} kWh across the model window, {window}."),
         ]
     billed = br["baseline"]["actual_billed_window"]
-    assert billed["same_window_as_model"] is False
+    # Whether the audit and the model year hold the same days is the
+    # artifact's statement, and the two package sentences follow it.
+    model_window = (br["window"]["start"][:10], br["window"]["end"][:10])
+    assert billed["same_window_as_model"] is (
+        (billed["start"], billed["end"]) == model_window), (billed, model_window)
     bill_window = f"{_long_date(billed['start'])}–{_long_date(billed['end'])}"
     actual = f"${br['baseline']['actual_billed']:,}"
     out += [
         ("actual bill window, card", f"from a complete {billed['days']}-day bill audit, {bill_window}</div>"),
         ("actual bill window, section 4", f"the actual {actual}/yr bill for {bill_window}."),
         ("actual bill window, section 7", f"complete {billed['days']}-day audit, {bill_window}.</b>"),
-        ("actual bill window, free package", f"The {actual} actual covers {bill_window}, a different window"),
-        ("actual bill window, storage package",
-         f"The {actual} actual covers a different window, {bill_window}, and is not directly comparable"),
+    ]
+    if billed["same_window_as_model"]:
+        out += [
+            ("actual bill window, free package",
+             f"The {actual} actual covers the same {billed['days']} days, {bill_window}, billed "
+             "at each period's own rates. It is not directly comparable with these balances"),
+            ("actual bill window, storage package",
+             f"The {actual} actual covers the same days, {bill_window}, at each period's own "
+             "rates, and is not directly comparable"),
+        ]
+        for wrong in ("a different window", "covers a different window",
+                      "cover different 365-day windows"):
+            assert wrong not in HTML, (
+                f"the audit and the model year hold the same days, and the page says {wrong!r}")
+    else:
+        out += [
+            ("actual bill window, free package",
+             f"The {actual} actual covers {bill_window}, a different window"),
+            ("actual bill window, storage package",
+             f"The {actual} actual covers a different window, {bill_window}, and is not "
+             "directly comparable"),
+        ]
+    out += [
         ("actual bill window, package math", f"the {actual} bill total for {bill_window} in"),
         ("actual bill window, bill validation", f"total {actual} for {bill_window} ("),
     ]
@@ -9569,9 +9704,17 @@ def _issue_321_ledger_production_and_plan_expectations():
         tool[plan] = float(cell.replace(",", ""))
     assert len(tool) == 4, f"section 3 should print four tool totals, found {tool}"
     gaps = [bundled[p] / tool[p] - 1 for p in tool]
-    assert min(gaps) > 0
+    # The direction comes from the signs of the four differences, never from a
+    # typed word. Differences of both signs have no single direction to state.
+    assert all(g > 0 for g in gaps) or all(g < 0 for g in gaps), (
+        f"the modeled totals sit on both sides of the tool totals: {gaps}")
+    direction = "above" if gaps[0] > 0 else "below"
+    sizes = sorted(abs(g) for g in gaps)
     assert sorted(tool, key=tool.get) == sorted(tool, key=bundled.get), "tool and model rank differently"
-    span = f"{min(gaps) * 100:.1f}% to {max(gaps) * 100:.1f}% above the tool totals on the four overlapping plans"
+    span = (f"{sizes[0] * 100:.1f}% to {sizes[-1] * 100:.1f}% {direction} the tool totals on "
+            "the four overlapping plans")
+    assert span == _report_tokens().resolve_token("PLAN_TOOL_GAP_RANGE"), (
+        span, _report_tokens().resolve_token("PLAN_TOOL_GAP_RANGE"))
     out.append(("plan tool gap, section 3", f"The modeled bundled totals are {span}; the cause "
                                             "of that difference is not determined."))
     out.append(("plan tool gap, section 1", f"modeled bundled totals are {span} ("))
@@ -9610,9 +9753,22 @@ def _issue_321_ledger_production_and_plan_expectations():
     gap = rv["actual_total_sum"] - rv["native_window_total"]
     fees = rv["cip_adder_usd"] + rv["state_surcharge_tax_usd"]
     assert gap < 0 < fees, "the fees no longer act against the gap"
-    assert rv["window_effect"] < 0 and rv["generation_tou_window_effect"] < 0
-    out.append(("pricing-window share of the gap",
-                f"A different pricing window explains about {rv['window_effect'] / gap * 100:.0f}%."))
+    assert rv["generation_tou_window_effect"] < 0
+    # The pricing window has a share of the gap only when the model year and
+    # the bill audit hold different days. The artifact states both windows.
+    same_days = rv["meta"]["bill_window"] == rv["meta"]["native_window"]
+    assert same_days == (round(rv["window_effect"], 2) == 0), (
+        "the window effect and the two stated windows disagree", rv["window_effect"])
+    if same_days:
+        first, last = (dt.date.fromisoformat(d) for d in rv["meta"]["bill_window"])
+        out.append(("pricing window, same days in model and audit",
+                    f"The model and the bill audit cover the same {(last - first).days + 1} "
+                    "days, so the pricing window adds nothing to the gap."))
+    else:
+        assert rv["window_effect"] < 0, rv["window_effect"]
+        out.append(("pricing-window share of the gap",
+                    f"A different pricing window explains about "
+                    f"{rv['window_effect'] / gap * 100:.0f}%."))
     out.append(("generation difference, cause not isolated",
                 f"A further {rv['generation_tou_window_effect'] / gap * 100:.0f}% is a "
                 "billed-versus-modeled generation difference, including a delivery and PCIA "
@@ -9629,19 +9785,31 @@ def _issue_321_ledger_production_and_plan_expectations():
     clean = extra["ev_fleet"]["wall_charger_daily"]["clean_window_jul1_20"]
     recorded = extra["provenance"]["keys"]["ev_fleet"]["recorded_against_detector"]
     compared = extra["provenance"]["ev_fleet_detector_comparison"]
-    assert compared["archived_record_matches_current_detector"] is False
-    assert recorded["sessions"] != compared["current"]["sessions"]
+    # The record names the detector run it was made against, and the artifact's
+    # own status says whether that record may be set beside the model year.
+    assert compared["stored"]["sessions"] == recorded["sessions"], (compared["stored"], recorded)
     out.append(("archived charger comparison",
                 f"An archived record compares {clean['charger_kwh']} kWh from the wall charger "
-                f"with {clean['detector_kwh']} kWh from an earlier detector run of "
-                f"{recorded['sessions']} sessions: {clean['agreement'] * 100:.1f}% aggregate "
+                f"with {clean['detector_kwh']} kWh from the detector run of "
+                f"{recorded['sessions']} sessions that the record was made against: "
+                f"{clean['agreement'] * 100:.1f}% aggregate "
                 f"agreement, with daily correlation r = {clean['daily_correlation_r']}. Its "
                 f"daily errors average {clean['mean_abs_daily_diff_kwh']} kWh. The record "
                 "limits this comparison to its clean window and excludes later rows."))
     assert extra["ev_fleet"]["wall_charger_daily"]["tail_note"].strip()
-    out.append(("current detector agreement",
-                f"Agreement for the current {compared['current']['sessions']}-session detector "
-                "is not determined."))
+    assert compared["status"] == "different_periods", compared["status"]
+    captured = compared["stored_period"]["captured"]
+    year_end = compared["current_period"]["end"]
+    assert dt.date.fromisoformat(year_end) > dt.date.fromisoformat(captured), (
+        "the record was captured after the model year ended, yet the status says the "
+        "periods differ")
+    assert year_end == _data("behavior_rebuild.json")["window"]["end"][:10], year_end
+    out.append(("fleet record keeps its own period",
+                f"The record was captured on {_lifetime_long_date(captured)}. The model year "
+                f"ends on {_lifetime_long_date(year_end)} and holds days that the record does "
+                "not, so the record is not compared with the model year's "
+                f"{compared['current']['sessions']}-session detector run. Agreement for that "
+                "run is not determined."))
     # -- evening-only saving and its load (criterion 1)
     policy = _data("package_results.json")["packages"]["MID"]["dispatch_policy_comparison"]
     assert policy["load_basis"] == "baseline_load_before_free_fix"
@@ -9649,7 +9817,9 @@ def _issue_321_ledger_production_and_plan_expectations():
     out.append(("evening-only saving load basis",
                 f"Evening-only operation supplies the lower-saving policy case at "
                 f"${policy['evening_only_save_yr']:,}/yr. That figure uses the load before the "
-                "free EV change; the $2,378 uses the load after it. The evening-only saving "
+                "free EV change; the "
+                f"${_data('package_results.json')['packages']['MID']['battery_alone_post_ev_fix_yr']:,}"
+                " uses the load after it. The evening-only saving "
                 "after the change is not determined."))
     # -- the grandfathering reference keeps its settlement limit (criterion 3)
     nem = _data("nem3_grandfathering.json")
@@ -9903,7 +10073,11 @@ def _order_sentences_321(rob, furnace_years, also=""):
     assert rob["crossover_outcome"] == "crossing_at_share", rob["crossover_outcome"]
     assert rob["installation_order"] == "not_determined"
     crossing = rob["crossover_water_heater_share"]
-    out = [f"the two standalone paybacks are equal at a {_share_321(crossing)} water-heater "
+    # The article follows the number as it is spoken: "an 18.6%", "a 70.6%".
+    whole = int(float(_share_321(crossing).rstrip("%")))
+    article = "an" if whole == 8 or whole in (11, 18) or 80 <= whole <= 89 else "a"
+    assert article == ("an" if _share_321(crossing).startswith(("8", "11", "18")) else "a")
+    out = [f"the two standalone paybacks are equal at {article} {_share_321(crossing)} water-heater "
            "share. That crossover ranks standalone paybacks; it does not establish an "
            "installation order.",
            f"The installation order is {also}not determined at any illustrated share, because "
@@ -10023,9 +10197,15 @@ def _round_3_expectations_321():
              "not detected EV charging. No matched re-bill prices moving this load."),
         ]
         # The destination rule has no day limit: the record holds energy placed
-        # more than 24 hours later and energy placed by the backward search.
+        # more than 24 hours later. The backward search is part of the rule the
+        # artifact states; whether a given year uses it is a result (this year's
+        # kwh_placed_by_backward_search), so the rule is read, not that amount.
         delay = br["scenario_assumptions"]["a"]["shift_delay"]
-        assert delay["kwh_delayed_over_24h"] > 0 and delay["kwh_placed_by_backward_search"] > 0
+        assert delay["kwh_delayed_over_24h"] > 0, delay
+        rule = br["scenario_assumptions"]["a"]["destination_rule"]
+        assert ("forward without a time limit" in rule
+                and "backward from the end of the data window" in rule), rule
+        assert delay["kwh_placed_by_backward_search"] >= 0, delay
         out.append(("destination rule",
                     "forward from the midnight after the session starts, with no time limit, "
                     "then backward from the end of the data window."))
@@ -10057,11 +10237,24 @@ def _round_3_expectations_321():
     assert all(p["no_battery"] > actual for p in matrix["plans"].values())
     below = {name: p["with_battery"] for name, p in matrix["plans"].items()
              if p["with_battery"] < actual}
-    assert list(below) == ["EV-TOU-5"], f"the page names one with-battery cell below the bill: {below}"
+    # Which with-battery cells sit below the actual bill is read from the
+    # matrix, in its own plan order; the page names every one of them.
+    assert below and "EV-TOU-5" in below, f"no with-battery cell is below the bill: {below}"
+    assert len(below) < len(matrix["plans"]), (
+        f"every with-battery cell is below the bill; the sentence form does not cover that: {below}")
     out.append(("section 4 levels against the actual bill",
                 f"Its no-battery totals exceed the actual ${actual:,}/yr bill"))
-    out.append(("section 4 cell below the actual bill",
-                f"The EV-TOU-5 total with a battery, ${below['EV-TOU-5']:,}, is below it."))
+    if len(below) == 1:
+        out.append(("section 4 cell below the actual bill",
+                    f"The EV-TOU-5 total with a battery, ${below['EV-TOU-5']:,}, is below it."))
+    else:
+        names = list(below)
+        out.append(("section 4 cells below the actual bill",
+                    f"The {', '.join(names[:-1])} and {names[-1]} totals with a battery, "
+                    f"{', '.join(f'${below[n]:,}' for n in names[:-1])} and "
+                    f"${below[names[-1]]:,}, are below it."))
+        assert "total with a battery, $" not in HTML, (
+            "section 4 still names a single with-battery cell below the bill")
     # -- appliance order (finding 4) and the overlap by charge type (finding 2)
     endgame = _data("all_electric_endgame.json")
     if endgame.get("applicable") is not False:
@@ -10154,7 +10347,7 @@ def _round_4_expectations_321():
     assert full, f"the archived record no longer states its full-period agreement: {note!r}"
     out.append(("archived full-period charger agreement",
                 f"For the full aligned period, July 1 to {full.group(1)}, the archived record "
-                f"gives {full.group(2)}% agreement with the same earlier detector run."))
+                f"gives {full.group(2)}% agreement with the detector run it was made against."))
     return out
 
 
@@ -10292,9 +10485,11 @@ def _limit_rows_321():
         ("archived charger comparison/archived label", _rx_321(charger, 1),
          "An archived record compares"),
         ("archived charger comparison/detector identity", _rx_321(charger, 1),
-         "from an earlier detector run of"),
+         "sessions that the record was made against"),
         ("archived charger comparison/current detector", _rx_321(charger, 1),
-         "detector is not determined."),
+         "Agreement for that run is not determined."),
+        ("archived charger comparison/own period", _rx_321(charger, 1),
+         "so the record is not compared with the model year's"),
         ("EV report card/no trip or vehicle check",
          _rx_321(r"<h3>EV charging report card</h3>.*?<h3"),
          "it applies no trip deadline and no vehicle-availability check"),
@@ -10338,7 +10533,7 @@ def _limit_rows_321():
         ("charger full period/archived agreement", _rx_321(charger_window, 1),
          "the archived record gives"),
         ("charger full period/detector identity", _rx_321(charger_window, 1),
-         "with the same earlier detector run"),
+         "with the detector run it was made against"),
         ("purchase headline/payable saving",
          _rx_321(r"<p>After that free change, one proposed Powerwall 3.*?</p>"),
          "The payable saving is not determined."),
@@ -10562,11 +10757,11 @@ $5,000 assumed cost	$5,000 assumed cost
 $7,500 assumed cost	$7,500 assumed cost
 *2026 estimated installed prices; get quotes. Wh	Those averages do not establish outage coverage.
 *TOU-DR-P excludes $1.16/kWh Reduce-Your-Use eve	*TOU-DR-P excludes $1.16/kWh Reduce-Your-Use event surcharges.
-*TOU-DR-P excludes $1.16/kWh Reduce-Your-Use eve	The modeled bundled totals are 1.2% to 1.5% above the tool totals on the four overlapping plans; the cause of that difference is not determined.
+*TOU-DR-P excludes $1.16/kWh Reduce-Your-Use eve	The modeled bundled totals are 1.9% to 8.3% below the tool totals on the four overlapping plans; the cause of that difference is not determined.
 *TOU-DR-P excludes $1.16/kWh Reduce-Your-Use eve	The tool uses bundled generation as a proxy; its disclaimer says results "do not reflect the actual CCA costs." It cannot model behavior changes or batteries.
 *The cost estimate follows a straight line betwe	Both product rows match their assumed installed prices exactly.
 *The cost estimate follows a straight line betwe	IQ 5P and IQ 10C use different power ratings, so they do not enter this fixed-power cost fit.
-*The ~4% figure belongs to the modeled battery p	It is not an EV-only target.
+*The ~3% figure belongs to the modeled battery p	It is not an EV-only target.
 + DSGS VPP revenue $97–$213 across 14 aggregatio	Acceptance of a new household site for 2026 is not determined, and no SGIP incentive is assumed.
 + DSGS VPP revenue $97–$213 across 14 aggregatio	It is not an annual figure; a full-season or annual figure is not determined.
 1.2 kW is instantaneous power. Held from 4pm to 	The table gives illustrative frozen June 2026 tariff arithmetic.
@@ -10583,7 +10778,7 @@ $7,500 assumed cost	$7,500 assumed cost
 27 kWh home storage; Panels only	27 kWh home storage; Panels only
 3 · Rate plan comparison (without a battery, Jun	3 · Rate plan comparison (without a battery, June 2026 rates)
 8%/yr (assumed scenario)	8%/yr (assumed scenario)
-A battery stores cheap energy for use when grid 	Its no-battery totals exceed the actual $3,282/yr bill for June 27, 2025–June 26, 2026.
+A battery stores cheap energy for use when grid 	Its no-battery totals exceed the actual $3,964/yr bill for November 26, 2025–November 25, 2026.
 A battery stores cheap energy for use when grid 	This table compares the top three plans, with and without the same price-aware Powerwall 3 policy, across 365 days at published June 1, 2026 rates.
 A cost ceiling is the maximum upfront cost that 	A cost ceiling is the maximum upfront cost that modeled discounted savings support over the stated horizon.
 A cost ceiling is the maximum upfront cost that 	It is not a simple-payback ceiling.
@@ -10603,18 +10798,18 @@ A water-heater conversion has no confirmed elect	A water-heater conversion has n
 Across the full period, the CCA arrangement cost	Both comparisons remain partial; neither settles the full annual provider question.
 Across the full period, the CCA arrangement cost	Riders and adders apply once to the period's kWh and cannot be assigned to the five-cell set.
 Actual bills, unresolved model gap and provider 	Actual bills, unresolved model gap and provider comparison
-Actual current charges total $3,282.22 for June 	Semiannual California Climate Credits of about $81 reduce out-of-pocket cost but are not usage charges.
+Actual current charges total $3,964.13 for Novem	California Climate Credits of $49.36 on each of the September and October 2026 statements reduce out-of-pocket cost but are not usage charges.
 Actual statements set bill spending; savings com	Actual statements set bill spending; savings compare model runs at 6/1/2026 rates, with evidence limits stated beside the findings.
 Advanced analysis The full evidence 7 sections ·	Advanced analysis The full evidence 7 sections · methods, source records, and limits for the report's findings
-After $406.87 of avoided gas, the uniform cases 	Coastal conditions favor higher efficiency without guaranteeing it.
-After 27 kWh home storage plus credited PV, port	After 27 kWh home storage plus credited PV, portable storage adds only $13 to $44/yr.
+After $394.77 of avoided gas, the uniform cases 	Coastal conditions favor higher efficiency without guaranteeing it.
+After 27 kWh home storage plus credited PV, port	After 27 kWh home storage plus credited PV, portable storage adds only $14 to $44/yr.
 After 27 kWh home storage plus credited PV, port	Controller priority sets this range; it is not uncertainty bounds.
-After 27 kWh home storage plus credited PV, port	Its own ten-year extra-cost ceiling is $96 to $328.
+After 27 kWh home storage plus credited PV, port	Its own ten-year extra-cost ceiling is $106 to $326.
 After 27 kWh home storage plus credited PV, port	Price each addition separately; standalone savings cannot be added.
-After that free change, one proposed Powerwall 3	After that free change, one proposed Powerwall 3 lowers the modeled annual balance before settlement by $2,378/yr.
-After that free change, one proposed Powerwall 3	At an estimated installed cost of $14,500, its hardware-only simple payback is about 6.1 years.
+After that free change, one proposed Powerwall 3	After that free change, one proposed Powerwall 3 lowers the modeled annual balance before settlement by $2,339/yr.
+After that free change, one proposed Powerwall 3	At an estimated installed cost of $14,500, its hardware-only simple payback is about 6.2 years.
 After that free change, one proposed Powerwall 3	Installed payback is not determined until a supported connection has a quote.
-After that free change, one proposed Powerwall 3	The expansion adds only $218/yr beyond one battery, for about 27 years of marginal payback.
+After that free change, one proposed Powerwall 3	The expansion adds only $250/yr beyond one battery, for about 24 years of marginal payback.
 After that free change, one proposed Powerwall 3	The payable saving is not determined.
 All hardware vs. no added hardware: saving/yr	All hardware vs. no added hardware: saving/yr
 All hardware vs. no added hardware: saving/yr	All hardware vs. no added hardware: saving/yr
@@ -10624,14 +10819,15 @@ All results use 2026-06-01 rates and exclude the	Exact settlement and the histor
 All results use 2026-06-01 rates and exclude the	No-extra-credit removes compensation for incremental meter exports, including displaced rooftop exports.
 All storage rows below use the portable study's 	A storage-only row does not establish SB 868 qualification.
 All storage rows below use the portable study's 	Actual costs and product eligibility remain unknown.
-Always-on baseload: identified, de-prioritized. 	The quiet-night sample covers 43 of 365 nights; 88.2% were excluded for a high-power interval.
+Always-on baseload: identified, de-prioritized. 	The quiet-night sample covers 47 of 365 nights; 87.1% were excluded for a high-power interval.
 An annual clipping-loss bound needs aligned powe	An annual clipping-loss bound needs aligned power records and a reproducible calculation.
 An annual clipping-loss bound needs aligned powe	The sample gives no annual zero-plateau count, recoverable value, or upgrade payback.
 An archived Wall Connector record provides a sho	An archived Wall Connector record provides a shorter check at the wall, across 20 days, July 1 to 20, 2026.
-An archived Wall Connector record provides a sho	For the full aligned period, July 1 to 23, the archived record gives 94.6% agreement with the same earlier detector run.
+An archived Wall Connector record provides a sho	For the full aligned period, July 1 to 23, the archived record gives 94.6% agreement with the detector run it was made against.
 An archived Wall Connector record provides a sho	That window excludes final rows affected by the connector's batched-upload lag.
-An archived record compares 708.9 kWh from the w	Agreement for the current 563-session detector is not determined.
-An archived record compares 708.9 kWh from the w	An archived record compares 708.9 kWh from the wall charger with 706.1 kWh from an earlier detector run of 560 sessions: 99.6% aggregate agreement, with daily correlation r = 0.985.
+An archived record compares 708.9 kWh from the w	Agreement for that run is not determined.
+An archived record compares 708.9 kWh from the w	An archived record compares 708.9 kWh from the wall charger with 706.1 kWh from the detector run of 560 sessions that the record was made against: 99.6% aggregate agreement, with daily correlation r = 0.985.
+An archived record compares 708.9 kWh from the w	The model year ends on Nov 25, 2026 and holds days that the record does not, so the record is not compared with the model year's 561-session detector run.
 An archived record compares 708.9 kWh from the w	The record limits this comparison to its clean window and excludes later rows.
 Annual saving with hypothetical extra-export cre	Annual saving with hypothetical extra-export credit
 Annual saving without extra-export credit	Annual saving without extra-export credit
@@ -10652,21 +10848,21 @@ Assumed annual fee	Assumed annual fee
 Assumed complete extra cost / simple payback	Assumed complete extra cost / simple payback
 Assumed complete incremental cost	Assumed complete incremental cost
 Assumed year-six service	Assumed year-six service
-At 2026 NBT prices, the same dispatch adds $2,51	Stored energy displaces imports at 51 to 87¢ while giving up exports averaging only 4.7¢.
-At 2026 NBT prices, the same dispatch adds $2,51	That figure is a pre-settlement scenario value; the settled value is not determined.
-At 800 W, two Stream Ultra X units with panels s	Their battery-only case earns $897.54/yr; the added panels earn $92.46/yr.
-At 800 W, two Stream Ultra X units with panels s	Their battery-only case earns $897.54/yr; the added panels earn $92.46/yr.
-At 800 W, two Stream Ultra X units with panels s	Their battery-only case earns $897.54/yr; the added panels earn $92.46/yr.
+At 2026 NBT prices, the same dispatch adds $2,46	Stored energy displaces imports at 51 to 87¢ while giving up exports averaging only 4.7¢.
+At 2026 NBT prices, the same dispatch adds $2,46	That figure is a pre-settlement scenario value; the settled value is not determined.
+At 800 W, two Stream Ultra X units with panels s	Their battery-only case earns $903.38/yr; the added panels earn $95.58/yr.
+At 800 W, two Stream Ultra X units with panels s	Their battery-only case earns $903.38/yr; the added panels earn $95.58/yr.
+At 800 W, two Stream Ultra X units with panels s	Their battery-only case earns $903.38/yr; the added panels earn $95.58/yr.
 At 800 W, two Stream Ultra X units with panels s	These future US equivalents use European cost proxies and exclude unquoted costs.
 At 800 W, two Stream Ultra X units with panels s	These future US equivalents use European cost proxies and exclude unquoted costs.
 At 800 W, two Stream Ultra X units with panels s	These future US equivalents use European cost proxies and exclude unquoted costs.
 At 85% round-trip efficiency, grid recharge need	This is not an annual forecast.
-At COP 3.5 under the illustrative uniform schedu	At COP 3.5 under the illustrative uniform schedule, simple payback is 167.0 years for a standalone heat-pump replacement.
-At COP 3.5 under the illustrative uniform schedu	It is 47.1 years for the extra cost over an AC-only replacement that otherwise occurs.
+At COP 3.5 under the illustrative uniform schedu	At COP 3.5 under the illustrative uniform schedule, simple payback is 179.3 years for a standalone heat-pump replacement.
+At COP 3.5 under the illustrative uniform schedu	It is 50.6 years for the extra cost over an AC-only replacement that otherwise occurs.
 At COP 3.5, the modeled electricity increase is 	The records do not establish which schedule is likeliest.
-At June 1, 2026 rates, every package owes the sa	It equals 7.9% of LOW's modeled balance before settlement, 22.2% of MID's, and 26.7% of HIGH's.
-At June 1, 2026 rates, the model values this hom	At June 1, 2026 rates, the model values this home's NEM 2.0 status at a pre-settlement $2,106.33–$2,458.39/yr (§13).
-At June 1, 2026 rates, the same usage year costs	At June 1, 2026 rates, the same usage year costs a modeled $9,853 without solar and $4,901 with solar.
+At June 1, 2026 rates, every package owes the sa	It equals 8.0% of LOW's modeled balance before settlement, 22.6% of MID's, and 28.1% of HIGH's.
+At June 1, 2026 rates, the model values this hom	At June 1, 2026 rates, the model values this home's NEM 2.0 status at a pre-settlement $2,092.69–$2,439.65/yr (§13).
+At June 1, 2026 rates, the same usage year costs	At June 1, 2026 rates, the same usage year costs a modeled $9,405 without solar and $4,431 with solar.
 At June 1, 2026 rates, the same usage year costs	They do not reconstruct historical household use or establish a precise crossover date.
 At an assumed $2,500 complete cost, the combined	At an assumed $2,500 complete cost, the combined purchase has 3.4 years simple payback without extra-export credit.
 At an assumed $2,500 complete cost, the combined	Hypothetical extra-export credit gives 2.4 years.
@@ -10678,36 +10874,38 @@ At the central installed-cost estimate, modeled 	Gas cooking alongside a dryer m
 At the central installed-cost estimate, modeled 	These cases do not bound the true result.
 At the separate high-output settings, the generi	Its advertised equipment-only cost is $6,199.
 At the separate high-output settings, the generi	Its advertised equipment-only cost is $7,999.
-At the unverified 100%-floor share and central U	At the unverified 100%-floor share and central UEF 3.88, a heat-pump water heater adds 608 kWh/yr.
+At the unverified 100%-floor share and central U	At the unverified 100%-floor share and central UEF 3.88, a heat-pump water heater adds 550 kWh/yr.
 Backup capability: none (grid-tied solar shuts o	Backup capability: none (grid-tied solar shuts off in outages).
 Backup needs a separate supported connection and	No checked evidence establishes automatic outage recharge from this home's IQ7X rooftop array.
 Backup needs a separate supported connection and	Ordinary home outlets lose Stream supply during an outage; directly connected appliances can transfer with up to three seconds of interruption.
 Backup needs a separate supported connection and	The system is not an uninterruptible power supply.
 Backup: sized for essentials + partial house. En	A result at that cap establishes only that the tested load reached the limit.
 Backup: sized for essentials + partial house. En	The simulation stops at 14 days.
-Battery comparisons use different starting cases	At an estimated $14,500 installed cost, the respective hardware-only simple paybacks are 5.9 and 6.1 years.
-Battery comparisons use different starting cases	Before the free EV change, a hypothetical Powerwall 3 saves a modeled $2,464/yr at June 1, 2026 rates.
+Battery comparisons use different starting cases	At an estimated $14,500 installed cost, the respective hardware-only simple paybacks are 6.0 and 6.2 years.
+Battery comparisons use different starting cases	Before the free EV change, a hypothetical Powerwall 3 saves a modeled $2,406/yr at June 1, 2026 rates.
 Battery comparisons use different starting cases	Do not add them together.
 Battery comparisons use different starting cases	Installed payback is not determined until a supported connection has a quote.
-Battery time-shifting supplies most of the model	Across the standard baskets, new panels add $84.43 to $130.91/yr beyond the same battery without new PV.
-Battery time-shifting supplies most of the model	Their panel-and-freight allowance takes 12.2 to 18.9 years to recover before omitted costs.
-Battery-alone payback after the free change is a	Battery-alone payback after the free change is about 6.1 years ($14,500 ÷ $2,378/yr), a hardware-only figure at an estimated price.
-Battery-alone payback after the free change is a	Evening-only dispatch takes about 8.4 years on the load before the free change, so it compares with 5.9 years, not 6.1.
+Battery time-shifting supplies most of the model	Across the standard baskets, new panels add $86.57 to $133.64/yr beyond the same battery without new PV.
+Battery time-shifting supplies most of the model	Their panel-and-freight allowance takes 11.9 to 18.4 years to recover before omitted costs.
+Battery-alone payback after the free change is a	Battery-alone payback after the free change is about 6.2 years ($14,500 ÷ $2,339/yr), a hardware-only figure at an estimated price.
+Battery-alone payback after the free change is a	Evening-only dispatch takes about 8.7 years on the load before the free change, so it compares with 6.0 years, not 6.2.
 Battery-alone payback after the free change is a	Installed payback is not determined until a supported connection has a quote.
 Battery-alone payback after the free change is a	Its payback after the free change is not determined.
-Before the EV change, elasticity is 0.45 for ene	Power-sweep savings match to the penny across 10–15 kW, so no meaningful ratio exists there.
+Before the EV change, elasticity is 0.43 for ene	Power-sweep savings match to the penny across 10–15 kW, so no meaningful ratio exists there.
 Best plan in every scenario tested (no-battery, 	Best plan in every scenario tested (no-battery, battery×plan matrix, TOU-DR-P wildcard) — the solid conclusion
 Bill validation: analysis/parse_bills.py reads 1	The CCA product is "Clean Impact Plus" without a relief credit; the climate zone is Coastal.
 Bill validation: analysis/parse_bills.py reads 1	The parser reads periods from statement text, never filenames.
 Both comparison statements accrue charges. The J	A payment flag without that supporting text stops the analysis.
 Both comparison statements accrue charges. The J	The July 2, 2026 statement says: “Payment is not required at this time.
 Both configs serve house load only outside on-pe	Both configs serve house load only outside on-peak (EV excluded as above), priced at 6/1/2026 rates with the model's positive-interval-net NBC basis (§14).
+Both figures are compliance scenarios. The model	It places no energy earlier than its source.
 Both figures are compliance scenarios. The model	The model applies the charger power cap and conserves energy; it applies no trip deadline and no vehicle-availability check.
 CCA product = "Clean Impact Plus", only a +$0.00	CCA product = "Clean Impact Plus", only a +$0.001/kWh adder, no −3.871¢ relief credit line
 CCA would have cost $80.25 more ($135.70/yr) — n	CCA would have cost $80.25 more ($135.70/yr) — not averaged with Direction A, see caveat
 CEA vs SDG&E generation: the bills show the CEA 	CEA vs SDG&E generation: the bills show the CEA product "Clean Impact Plus," a +$0.001/kWh adder, and no −3.871¢ relief credit.
 CEA's charged rate stayed flat across 23 stateme	The analysis does not separately measure those effects, so the share of the gap that rate vintage explains is not determined.
 Carbon (§13): CAISO Today's Outlook provides fiv	It measures grid-average intensity; it does not measure marginal emissions. analysis/carbon_fullyear.py writes data/carbon_fullyear_results.json and data/caiso_hourly_intensity.csv.
+Carbon (§13): CAISO Today's Outlook provides fiv	One of them, 2026-03-08, has a blank 02:00 hour in the raw files; the sources hold no usable day for 2026-08-21 to 2026-08-23 and 2026-09-22.
 Caveats: Check SDG&E rates in January and June, 	The main plan table excludes TOU-DR-P event surcharges.
 Caveats: Check SDG&E rates in January and June, 	The separate interval-valued screen uses assumed event dates.
 Ceilings discount savings at 5% per year, assume	Simple payback divides the assumed complete extra cost by its own extra annual saving.
@@ -10719,7 +10917,7 @@ Charging uses solar surplus first, then super-of	The battery never serves interv
 Cheap-hour charging can increase imports while s	Battery discharge is not a net energy saving: charging also incurs losses and standby use.
 Cheap-hour charging does not cut the annual peak	Cheap-hour charging does not cut the annual peak.
 Cheap-hour charging does not cut the annual peak	Summer and winter together cover the observation year, not weather uncertainty.
-Cheap-hour charging does not cut the annual peak	The no-hardware peak is 20.16 kW.
+Cheap-hour charging does not cut the annual peak	The no-hardware peak is 17.62 kW.
 Check export-capable Rule 21 interconnection bef	A storage-only addition keeps the remaining legacy term unless the NEM-ST SC 9(d) SGIP exception applies.
 Check how the two cars share the installed charg	That illustration does not establish two chargers here.
 Check manufacturer enrollment if DSGS revenue af	It does not establish whether an eligible aggregator accepts new households.
@@ -10731,7 +10929,7 @@ Climate Zone: Coastal (not Inland)	Climate Zone: Coastal (not Inland)
 Collected production and weather history needs a	Clear-sky solar geometry alone, calculated with the cloud-free Haurwitz model, varies only about 0.15% per year across the span.
 Collected production and weather history needs a	It cannot explain the production swing, but it does not isolate the remaining causes.
 Collected production and weather history needs a	No narrower range or bound on true degradation follows from these checks.
-Compare hardware after the free schedule change.	Before that change, one hypothetical Tesla Powerwall 3 models $2,464/yr with the published policy versus $1,718 with evening-only dispatch.
+Compare hardware after the free schedule change.	Before that change, one hypothetical Tesla Powerwall 3 models $2,406/yr with the published policy versus $1,660 with evening-only dispatch.
 Compare the named equipment baskets before choos	The component subtotals exclude installation, tax and ownership costs.
 Component health: undetermined from the saved da	Component health: undetermined from the saved daily series.
 Component prices were checked on 2026-10-24. The	US sales tax remains excluded.
@@ -10744,10 +10942,10 @@ Coverage gaps and unknown sensing location and a	Coverage gaps and unknown sensi
 Coverage gaps and unknown sensing location and a	The study does not establish zero production loss; causal lost kWh and dollars remain undetermined.
 DSGS VPP backtest (§6): analysis/dsgs_vpp_backte	DSGS VPP backtest (§6): analysis/dsgs_vpp_backtest.py replays the real 2025 DSGS event calendar against measured household load and a hypothetical Powerwall 3.
 DSGS VPP backtest (§6): analysis/dsgs_vpp_backte	The DSGS tornado calculation in extended_findings.py reads that artifact without recomputation.
-Daily range: mean 45.2 kWh · best ~63 · worst 2.	Daily range: mean 45.2 kWh · best ~63 · worst 2.0; the daily total does not establish its cause
+Daily range: mean 45.5 kWh · best ~62 · worst 3.	Daily range: mean 45.5 kWh · best ~62 · worst 3.1; the daily total does not establish its cause
 Data sources: SDG&E My Energy Center: Green Butt	Data sources: SDG&E My Energy Center: Green Button 15-minute interval export and plan-comparison tool capture · Enphase Enlighten: SAM 8760 hourly consumption reports (2025 & 2026), Site Energy Production daily report (CT meter), Devices inventory (30 × IQ7X, IQ Gateway, production records; SAM sensing point unresolved) · PVOutput: public daily generation records (10.05 kW DC system).
 Day-ahead, perfect same-day information (same on	Day-ahead, perfect same-day information (same one-day-at-a-time planning, no forecast error)
-Defer rooftop expansion pending connection, sett	The array exports 60% of production, with $2,106–2,458/yr of pre-settlement NEM 2.0 grandfathering
+Defer rooftop expansion pending connection, sett	The array exports 60% of production, with $2,093–2,440/yr of pre-settlement NEM 2.0 grandfathering
 Delta Pro 3; equipment only	Delta Pro 3; equipment only
 Delta Pro 3; equipment only	Delta Pro 3; equipment only
 Delta Pro 3; equipment only	Delta Pro 3; equipment only
@@ -10769,8 +10967,8 @@ Direction B prices seven bundled-era periods, 21	Do not average the two cases.
 Direction B prices seven bundled-era periods, 21	Ten more cells are excluded as net exports; their hypothetical CEA credit of −$472.80 is also one side alone.
 Direction B — the 7 bundled-era periods on file 	Direction B — the 7 bundled-era periods on file (May 25 to December 26, 2024), repriced at the flat rate CEA charged later, net-import cells only
 Does a home battery pay for itself: which one, d	Controller value, program revenue, and backup use separate assumptions.
-EV charging discipline: $1,222/yr at 100% compli	EV charging discipline: $1,222/yr at 100% compliance, $1,010 at 80%: compliance scenarios with no trip deadline or vehicle-availability check; the 80% figure is one seeded draw (delays in §9).
-EV charging discipline: $1,222/yr at 100% compli	The dollar share of each time band is not determined.
+EV charging discipline: $813/yr at 100% complian	EV charging discipline: $813/yr at 100% compliance, $670 at 80%: compliance scenarios with no trip deadline or vehicle-availability check; the 80% figure is one seeded draw (delays in §9).
+EV charging discipline: $813/yr at 100% complian	The dollar share of each time band is not determined.
 EV detection finds 1,253 kWh across 50 sessions 	Both vehicles were already owned in 2024; earlier EV charging cannot be assumed zero.
 EV detection finds 1,253 kWh across 50 sessions 	The 2024 production and consumption inputs are estimates because aligned hourly production and SAM load do not cover that window.
 EV detection finds 1,253 kWh across 50 sessions 	The private meter archive does not cover the 2024 window, so the EV share of the two-year increase is not determined.
@@ -10780,7 +10978,7 @@ EV-TOU-5 wins this separate on-peak-only, interv	TOU-DR-P adds a ~$1.16/kWh surc
 Each column below compares complete bills after 	Purchase sequence and controller priority answer different questions; neither proves that real controllers coordinate.
 Each figure is a change in the signed annual cre	Each figure is a change in the signed annual credit balance before settlement.
 Each figure is a change in the signed annual cre	None is a payable bill or a payable-bill reduction.
-Each figure is a change in the signed annual cre	That is $386.62 below the $289.60 annual fixed charge, so it is not a payable bill; the settled amount is not determined.
+Each figure is a change in the signed annual cre	That is $411.45 below the $289.60 annual fixed charge, so it is not a payable bill; the settled amount is not determined.
 Each figure is a change in the signed annual cre	The model applies no annual true-up, credit forfeiture or minimum charge.
 Each hourly curve shows a seasonal average day. 	Exports are surplus after household use, not gross solar production.
 Each payback divides the component subtotal by i	A long ratio does not establish equipment life.
@@ -10807,7 +11005,7 @@ Evening-only (4–9pm)	Evening-only (4–9pm)
 Every 2025 event hour was a mandatory monthly te	Every 2025 event hour was a mandatory monthly test; none was a real grid emergency.
 Every 2025 event hour was a mandatory monthly te	None of the season's "Capacity" (LMP-triggered) or "Energy-Only" event hours occurred, per the CEC's data dictionary and confirmed against all 361,008 rows of the underlying dispatch dataset.
 Every case keeps the existing rooftop and starts	No battery is installed.
-Every row uses a repeatable annual charge cycle.	Without this step, larger packs gain free starting energy before the EV change or strand unpaid ending energy afterward.
+Every row uses a repeatable annual charge cycle.	Without a repeatable cycle, the annual savings depend on the initial charge.
 Evidence labels distinguish measured meter and b	The methodology states their limits.
 Excluded from Direction A — 14 net-export cells,	Excluded from Direction A — 14 net-export cells, CEA's actual credit
 Excluded from Direction A — 4 mixed-sign cells, 	Excluded from Direction A — 4 mixed-sign cells, CEA's actual charge
@@ -10816,24 +11014,26 @@ Expanding Stream storage from 7.68 to 11.52 kWh 	The output limit changes the re
 Extended findings (§6 resilience + DSGS tornado-	The "What to do Monday" appendix is content-only; it introduces no new artifacts.
 Extra saving is the bill with home storage alone	They describe controller priority; they do not bound model uncertainty.
 Extra saving is the bill with home storage alone	Total saving compares all added hardware with the existing rooftop after the free schedule change, with no added hardware.
+Five days use their month's hour-of-day means: M	The sources hold no usable day for the other four.
+Five days use their month's hour-of-day means: M	They do not estimate the marginal emissions caused or avoided by an added kWh; that method can give a different result.
 Five-/ten-year ceilings assume continued operati	Warranty duration does not prove equipment life.
 Five-year ceiling	Five-year ceiling
 Five-year extra-cost ceiling	Five-year extra-cost ceiling
 Five-year extra-cost ceiling	Five-year extra-cost ceiling
 Five-year total initial-cost ceiling	Five-year total initial-cost ceiling
 Fix EV charging timing. Moving all of it to supe	Both are modeled compliance scenarios with no trip deadline or vehicle-availability check; the 80% figure is one seeded draw.
-Fix EV charging timing. Moving all of it to supe	Shifting an assumed 25% of on-peak house load adds about $479/yr as a separate stretch case; the model identifies no appliance.
+Fix EV charging timing. Moving all of it to supe	Shifting an assumed 25% of on-peak house load adds about $482/yr as a separate stretch case; the model identifies no appliance.
 Fix EV charging timing. Moving all of it to supe	The dollar share of each time band is not determined.
 For EV-TOU-5, it replaces the $16 monthly Basic 	No adopted escalation exists in the source evidence; the AB 23 repeal effort failed in February 2026.
 For larger additions, SC 9(b) offers separate in	Whether exceeding the limit ends the existing array's legacy treatment is not determined; it depends on the proposed connection.
 For qualifying receptacle PV, the statutory 1.2 	For qualifying receptacle PV, the statutory 1.2 kW aggregate AC limit applies per dwelling.
 For qualifying receptacle PV, the statutory 1.2 	More battery capacity extends duration; it does not raise that limit.
 For that same standalone case, reserve from 10% 	These are separate one-variable stresses; they do not describe combined downside or joint-system results.
-For the separate generic 3.84 kWh/1.2 kW storage	For the separate generic 3.84 kWh/1.2 kW storage case, solar-only/grid-only/mixed charging saves $434/$764/$666/yr.
+For the separate generic 3.84 kWh/1.2 kW storage	For the separate generic 3.84 kWh/1.2 kW storage case, solar-only/grid-only/mixed charging saves $435/$758/$659/yr.
 For the separate generic 3.84 kWh/1.2 kW storage	Grid-only beats this simple mixed policy because charging priorities and forgone export credits matter.
 For the separate generic 3.84 kWh/1.2 kW storage	It does not prove that grid-only is best for every controller or connection.
 For the three priced cells, the data supports tw	Their $34.16 difference is the price/quantity interaction; it is not assigned to either side.
-Four policies simulate 15-minute operation for o	Evening-only dispatch saves $1,718/yr; adding 6am to 9am house load saves $1,952.
+Four policies simulate 15-minute operation for o	Evening-only dispatch saves $1,660/yr; adding 6am to 9am house load saves $1,888.
 Fourteen net-export cells are excluded. Their ac	Comparing those cells needs a reconstruction of the bundled annual true-up, which this analysis does not attempt.
 Fourteen net-export cells are excluded. Their ac	Fourteen net-export cells are excluded.
 Fourteen net-export cells are excluded. Their ac	Its zero entry does not mean an export tariff of zero.
@@ -10844,11 +11044,12 @@ Fourteen net-export cells are excluded. Their ac	The credit therefore establishe
 Free win: fully super-off-peak EV charging (sess	The free-change saving is an unrestricted compliance scenario: the model applies no trip deadline and no vehicle-availability check.
 Free win: fully super-off-peak EV charging (sess	The saving from a specific charging schedule with actual departures is not determined.
 Gas Energy Charge uses each segment's rate and c	Their boundaries borrow the Gas Energy Charge dates only where the printed fee therms equal the day-count proration of those dates.
-Generic home storage alone saves $1,964/yr at 13	Do not add this table's increment to that canonical saving.
-Generic home storage alone saves $1,964/yr at 13	Generic home storage alone saves $1,964/yr at 13.5 kWh or $2,490/yr at 27 kWh on this study's schedule and assumptions.
-Generic home storage alone saves $1,964/yr at 13	The canonical price-aware purchase case above instead gives $2,378/yr after the free change, with no standing reserve.
-Holding 1.03 kW across the entire year gives a m	Agreement does not independently check those shared inputs.
-Holding 1.03 kW across the entire year gives a m	Both use the same meter series, constant-floor assumption, and analysis/rates.py rates.
+Generic home storage alone saves $1,930/yr at 13	Do not add this table's increment to that canonical saving.
+Generic home storage alone saves $1,930/yr at 13	Generic home storage alone saves $1,930/yr at 13.5 kWh or $2,438/yr at 27 kWh on this study's schedule and assumptions.
+Generic home storage alone saves $1,930/yr at 13	The canonical price-aware purchase case above instead gives $2,339/yr after the free change, with no standing reserve.
+Historical fixed charges change modeled cost by 	Every audited period billed the Base Services Charge that the model uses; none billed the Monthly Service Fee.
+Holding 1.00 kW across the entire year gives a m	Agreement does not independently check those shared inputs.
+Holding 1.00 kW across the entire year gives a m	Both use the same meter series, constant-floor assumption, and analysis/rates.py rates.
 Home 13.5 kWh + Panels + portable battery; no ex	Home 13.5 kWh + Panels + portable battery; no extra credit
 Hypothetical credit	Hypothetical credit
 Hypothetical credit	Hypothetical credit
@@ -10877,7 +11078,7 @@ Hypothetical extra-export credit	Hypothetical extra-export credit
 If an AC replacement is already due, the furnace	That crossover ranks standalone paybacks; it does not establish an installation order.
 If an AC replacement is already due, the furnace	The installation order is also not determined at any illustrated share, because the record lacks the installation dates, a discount rate and the decision objective.
 If home storage is also proposed, use the joint 	Neither standalone savings nor advertised equipment prices establish the joint purchase payback.
-If the 30% federal ITC was claimed, the $26,492 	In the main scenario, the dated part of 2024 places the crossing no earlier than Aug 1, 2024.
+If the 30% federal ITC was claimed, the $26,492 	In the main scenario, the dated part of 2024 places the crossing no earlier than Jul 31, 2024.
 If the 30% federal ITC was claimed, the $26,492 	In the scenario without the March and April window, the dated part gives no bound.
 If the 30% federal ITC was claimed, the $26,492 	Qualification of 2019 systems does not establish that the household claimed it.
 If the 30% federal ITC was claimed, the $26,492 	The committed daily production series do not cover 2024 from January 1, so the calendar date is not determined.
@@ -10886,38 +11087,37 @@ Immaterial to the recommendation (EV-TOU-5 uses 	Immaterial to the recommendatio
 Inverter clipping: sampled curves and annual-los	Inverter clipping: sampled curves and annual-loss limits
 Inverters: 30 × Enphase IQ7X microinverters (IQ7	A peak below the nameplate ceiling does not establish annual clipping loss
 Is the service voltage within specification, and	Formal compliance and causal energy or dollar loss remain not determined.
-July has a test before the measured window, on J	July earns no modeled revenue because the month is incomplete.
+July has a test before the backtest's own period	July earns no modeled revenue because the month is incomplete.
 Keep healthy equipment unless fault evidence sup	Keep healthy equipment unless fault evidence supports replacement.
-Keep healthy panels and microinverters unless fa	A proposed addition also needs a clear tariff treatment: the model values the existing NEM 2.0 grandfathering at $2,106 to $2,458/yr before settlement.
+Keep healthy panels and microinverters unless fa	A proposed addition also needs a clear tariff treatment: the model values the existing NEM 2.0 grandfathering at $2,093 to $2,440/yr before settlement.
 Keep healthy panels and microinverters unless fa	Keep healthy panels and microinverters unless fault evidence supports replacement.
 Large loads run during 4–9pm on-peak: Intervals 	No matched re-bill prices moving this load.
-Large loads run during 4–9pm on-peak: Intervals 	The session detector assigns 911.0 kWh of that to EV charging; the other 1,695.9 kWh is not detected EV charging.
-Larger additions can use a separate eligible tar	That status has a pre-settlement scenario value of $2,106.33–$2,458.39/yr (§13).
+Large loads run during 4–9pm on-peak: Intervals 	The session detector assigns 516.2 kWh of that to EV charging; the other 1,719.8 kWh is not detected EV charging.
+Larger additions can use a separate eligible tar	That status has a pre-settlement scenario value of $2,092.69–$2,439.65/yr (§13).
 Larger additions can use a separate eligible tar	Whether exceeding the limit ends the existing array's NEM 2.0 status is not determined.
 Lifetime payback (§11): The model multiplies eac	That value comes from a no-solar counterfactual using the recent SAM hourly load and NEM netting.
 Lifetime payback (§11): The model multiplies eac	The model calculates no uncertainty interval for crossover dates.
-Low-import days measured selection: 11 days with	Occupancy is not established.
-Low-import days measured selection: 11 days with	This summarizes the same utility meter series; it does not measure unattended load.
-March 8, 2026 uses the month's hour-of-day means	They do not estimate the marginal emissions caused or avoided by an added kWh; that method can give a different result.
+Low-import days measured selection: 14 days with	Occupancy is not established.
+Low-import days measured selection: 14 days with	This summarizes the same utility meter series; it does not measure unattended load.
 Matched panel returns: each battery with and wit	Matched panel returns: each battery with and without new PV
 Measure a selected appliance before applying who	Measure a selected appliance before applying whole-meter savings to an appliance-only connection.
 Midday exports earn little. Since the 2026 TOU c	The lower surplus credit does not apply here (§8).
 Modeled annual balance before settlement at cons	Both figures are signed annual balances before settlement.
 Modeled annual balance before settlement at cons	Both figures are signed annual balances before settlement.
 Modeled annual balance before settlement at cons	It is not directly comparable with these balances; §10 decomposes the gap.
-Modeled annual balance before settlement at cons	Modeled annual balance before settlement at constant 2026-06-01 rates: $1,302/yr, against $4,901/yr with no changes.
-Modeled annual balance before settlement at cons	Modeled annual balance before settlement at constant 2026-06-01 rates: $3,679/yr, against $4,901/yr with no changes.
+Modeled annual balance before settlement at cons	Modeled annual balance before settlement at constant 2026-06-01 rates: $1,279/yr, against $4,431/yr with no changes.
+Modeled annual balance before settlement at cons	Modeled annual balance before settlement at constant 2026-06-01 rates: $3,618/yr, against $4,431/yr with no changes.
 Modeled annual balance before settlement at cons	Neither is a payable bill, and the settled amount is not determined.
 Modeled annual balance before settlement at cons	Neither is a payable bill, and the settled amount is not determined.
-Modeled annual balance before settlement at cons	The $3,282 actual covers a different window, June 27, 2025–June 26, 2026, and is not directly comparable (§10).
+Modeled annual balance before settlement at cons	The $3,964 actual covers the same days, November 26, 2025–November 25, 2026, at each period's own rates, and is not directly comparable (§10).
 Modeled hardware-only battery payback before and	Installed payback is not determined until a supported connection has a quote.
 Modeled hardware-only battery payback before and	Modeled hardware-only battery payback before and after the free change, at an estimated price.
-Modeled hardware-only battery payback before and	Price-aware controls need checks (~8.4 yr evening-only on the load before the change)
-Modeled pre-settlement NEM 2.0 value is $2,106–2	Modeled pre-settlement NEM 2.0 value is $2,106–2,458/yr; overnight grid power runs 416 kg CO₂/yr dirtier than midday for the same load
-Monthly savings equal the starting equipment's m	Asterisks mark partial July buckets; neither bucket is annualized.
+Modeled hardware-only battery payback before and	Price-aware controls need checks (~8.7 yr evening-only on the load before the change)
+Modeled pre-settlement NEM 2.0 value is $2,093–2	Modeled pre-settlement NEM 2.0 value is $2,093–2,440/yr; overnight grid power runs 290 kg CO₂/yr dirtier than midday for the same load
+Monthly savings equal the starting equipment's m	Asterisks mark the partial first and last months; neither is annualized.
 Monthly savings equal the starting equipment's m	The two bars show separate extra-export-credit assumptions.
 More solar? Defer the purchase. The 10.05 kW arr	Original capacity and remaining conventional rooftop headroom are not determined.
-Moving an assumed 25% of 4–9pm house load adds a	Moving an assumed 25% of 4–9pm house load adds a modeled $479/yr, for $1,701 total.
+Moving an assumed 25% of 4–9pm house load adds a	Moving an assumed 25% of 4–9pm house load adds a modeled $482/yr, for $1,295 total.
 Moving an assumed 25% of 4–9pm house load adds a	The share is an assumption; the model identifies no appliance.
 Moving on-peak one hour later raises the modeled	The added 9–10pm hour imports grid power with no solar offset.
 NBC applies to the positive remainder of imports	§3 defines these charges; §14 gives the bill evidence and limits on the utility mechanics.
@@ -10963,7 +11163,7 @@ No extra credit	No extra credit
 No extra-export credit	No extra-export credit
 No extra-export credit	No extra-export credit
 No furnace heat-pump model or nameplate MCA is s	No furnace heat-pump model or nameplate MCA is selected, so that remaining capacity does not establish a pass.
-No furnace heat-pump model or nameplate MCA is s	The summer-only measurement gap for winter heating demand also remains.
+No furnace heat-pump model or nameplate MCA is s	They cannot establish peak winter demand with both proposed heat pumps.
 No hardware cost. Make this change before the ba	No hardware cost.
 No home storage	No home storage
 No home storage	No home storage
@@ -10985,34 +11185,34 @@ No incentive is credited. Official SGIP announce	No incentive is credited.
 No incentive is credited. Official SGIP announce	That establishes neither household eligibility nor available funding.
 No new homeowner federal credit enters these cos	Federal credit guidance excludes property placed in service after December 31, 2025.
 No new homeowner federal credit enters these cos	No new homeowner federal credit enters these costs.
-No — the battery widens EV-TOU-5's lead over EV-	No — the battery widens EV-TOU-5's lead over EV-TOU-2 from $961/yr to $1,660/yr
+No — the battery widens EV-TOU-5's lead over EV-	No — the battery widens EV-TOU-5's lead over EV-TOU-2 from $1,034/yr to $1,721/yr
 On narrow screens, scroll the table sideways to 	On narrow screens, scroll the table sideways to see both output limits.
 On priced net-import energy, the CCA (Clean Ener	The CCA credited $338.87 on 14 excluded net-export cells.
 On priced net-import energy, the CCA (Clean Ener	The bundled credit for them is not determined, which leaves the whole-household answer unsettled.
 On the furnace's standalone install-cost basis, 	That crossover ranks standalone paybacks; it does not establish an installation order.
 On the furnace's standalone install-cost basis, 	The actual share is not verified.
 On the furnace's standalone install-cost basis, 	The installation order is not determined at any illustrated share, because the record lacks the installation dates, a discount rate and the decision objective.
-On the matched June 2026 basis the same cases gi	No published schedule case repays that cost within 15 years; the shortest payback is 50.5 years, on the super-off-peak schedule at COP 4.2.
+On the matched June 2026 basis the same cases gi	No published schedule case repays that cost within 15 years; the shortest payback is 52.0 years, on the super-off-peak schedule at COP 4.2.
 On the matched June 2026 basis the same cases gi	With no positive saving, 4 have no payback: the on-peak schedule at COP 3.5, 4.2 and 2.8 and the uniform schedule at COP 2.8.
-On the matched June 2026 basis, the installation	If the furnace follows the water heater, its incremental saving is $39.91/yr, for a final-step payback of 364.0 years; as the only conversion, its standalone payback is 242.1 years.
-On the matched June 2026 basis, the installation	If the water heater follows the furnace, its incremental saving is $103.48/yr, for a final-step payback of 40.6 years; as the only conversion, its standalone payback is 34.0 years.
+On the matched June 2026 basis, the installation	If the furnace follows the water heater, its incremental saving is $40.00/yr, for a final-step payback of 363.2 years; as the only conversion, its standalone payback is 259.1 years.
+On the matched June 2026 basis, the installation	If the water heater follows the furnace, its incremental saving is $92.19/yr, for a final-step payback of 45.6 years; as the only conversion, its standalone payback is 38.8 years.
 On the matched June 2026 basis, the installation	On the matched June 2026 basis, the installation order is not determined, because the record lacks the installation dates, a discount rate and the decision objective.
 On the matched June 2026 basis, the installation	Two illustrative sequences price each appliance as the final step.
-On the matched June 2026 basis, with $379.86 of 	It is not a forecast; the better predictor of a future year is not determined.
+On the matched June 2026 basis, with $369.83 of 	It is not a forecast; the better predictor of a future year is not determined.
 On the unverified 100%-water-heater-share basis,	It excludes any unpriced third gas use, so it is not a confirmed close-the-meter payback.
-On the unverified 100%-water-heater-share basis,	On the unverified 100%-water-heater-share basis, both installations cost $18,729 and jointly save $203.91/yr, a 91.8-year simple payback.
+On the unverified 100%-water-heater-share basis,	On the unverified 100%-water-heater-share basis, both installations cost $18,729 and jointly save $180.90/yr, a 103.5-year simple payback.
 On the unverified 100%-water-heater-share basis,	That basis applies one June 2026 gas price to winter therms and is not a forecast.
-On-peak grid imports fall 78% with one Powerwall	The model excludes intervals that import at 2.5 kW or more outside on-peak from battery service, which leaves the remaining 6–9am imports.
+On-peak grid imports fall 84% with one Powerwall	The model excludes intervals that import at 2.5 kW or more outside on-peak from battery service, which leaves the remaining 6–9am imports.
 On-peak share of grid imports (battery scenario 	On-peak share of grid imports (battery scenario only)
 On-peak-only simulation (current behavior) model	On-peak-only simulation (current behavior) modeled
-One Powerwall 3 then adds $2,378/yr, for about 6	Installed payback is not determined until a supported connection has a quote.
-One Powerwall 3 then adds $2,378/yr, for about 6	One Powerwall 3 then adds $2,378/yr, for about 6.1 years hardware-only simple payback at the estimated price.
-One Powerwall 3 then adds $2,378/yr, for about 6	The seven-input uncertainty model repays within the 10-year warranty on every tested draw, conditional on its stated assumptions.
+One Powerwall 3 then adds $2,339/yr, for about 6	Installed payback is not determined until a supported connection has a quote.
+One Powerwall 3 then adds $2,339/yr, for about 6	One Powerwall 3 then adds $2,339/yr, for about 6.2 years hardware-only simple payback at the estimated price.
+One Powerwall 3 then adds $2,339/yr, for about 6	The seven-input uncertainty model repays within the 10-year warranty on every tested draw, conditional on its stated assumptions.
 One aggregate controller and total standby apply	Actual panel placement, electrical matching, circuit access and controller coordination remain unmeasured.
 One aggregate controller and total standby apply	The AC-coupled PV proxy clips output before storage and excludes direct-DC clipping recovery.
-One more kW of panels earns about $481/yr modele	That ratio compares two modeled values; it is not an amount this addition puts at risk.
-Other off-peak hours: The detector finds 1,395.4	It combines morning and afternoon hours, so it does not establish how much charging ran past 6am.
-Other off-peak hours: The detector finds 1,395.4	The dollar share of this band is not determined.
+One more kW of panels earns about $484/yr modele	That ratio compares two modeled values; it is not an amount this addition puts at risk.
+Other off-peak hours: The detector finds 1,054.1	It combines morning and afternoon hours, so it does not establish how much charging ran past 6am.
+Other off-peak hours: The detector finds 1,054.1	The dollar share of this band is not determined.
 Package savings compare runs of analysis/behavio	No federal ITC enters the model because it expired after 2025.
 Package savings compare runs of analysis/behavio	SGIP is not assumed.
 Package savings compare runs of analysis/behavio	Simple paybacks exclude discounting and escalation, so an escalation assumption does not change them.
@@ -11039,12 +11239,12 @@ Past 27 kWh after the EV change, extra capacity 	The remaining expensive imports
 Payback sensitivity (tornado) modeled: around th	It appears only as an additional dollar amount above.
 Perfect information separates forecast error fro	Each daily plan assigns no value to charge left after midnight, including energy for the next morning.
 Perfect information separates forecast error fro	Perfect information separates forecast error from the one-day planning limit.
-Perfect information separates forecast error fro	With no forecast error, the same daily scheduler saves $2,535.18/yr, only $8.29 below the annual optimum.
+Perfect information separates forecast error fro	With no forecast error, the same daily scheduler saves $2,478.57/yr, only $8.91 below the annual optimum.
 Plan-matrix scope: The §3 and §4 comparisons ran	Canonical bill-derived rates exist only for the billed plan, so a full ranking on those rates is not determined. analysis/battery_plan_matrix.py prices the §6 dispatch under each top-three plan's rates.
 Plan-matrix scope: The §3 and §4 comparisons ran	It writes data/battery_plan_matrix.json and checks its no-battery column against data/plan_results.csv.
 Plan-matrix scope: The §3 and §4 comparisons ran	The methods differ in rates, channel treatment and NBC basis; the cause of that difference is not determined.
 Plan-matrix scope: The §3 and §4 comparisons ran	They price import and export channels separately and do not use the positive-interval NBC basis.
-Plan: stay on EV-TOU-5. It is the cheapest table	It is the cheapest table-rate plan priced without a battery, about $961/yr ahead of the runner-up.
+Plan: stay on EV-TOU-5. It is the cheapest table	It is the cheapest table-rate plan priced without a battery, about $1,034/yr ahead of the runner-up.
 Portable battery only	Portable battery only
 Portable battery only; 0.8 kW output	Portable battery only; 0.8 kW output
 Portable battery only; 0.8 kW output	Portable battery only; 0.8 kW output
@@ -11054,20 +11254,19 @@ Pre-staging leaves 23 of 46 hours below the deli	The load and event calendar are
 Pre-staging leaves 23 of 46 hours below the deli	This combined calendar still represents no single household's realizable result.
 Present-NBT repricing gives the matched portable	It does not optimize NBT dispatch or establish payable-bill savings, an NBT price ceiling, NPV or payback.
 Present-NBT repricing gives the matched portable	NEM retained with no extra credit is a different case.
-Present-NBT repricing gives the matched portable	Present-NBT repricing gives the matched portable-only row $752 to $778 and credited PV-only $122 to $171 in annual signed ledger deltas before settlement.
+Present-NBT repricing gives the matched portable	Present-NBT repricing gives the matched portable-only row $753 to $779 and credited PV-only $126 to $175 in annual signed ledger deltas before settlement.
 Present-NBT repricing stays separate from NEM re	Its signed ledgers precede settlement; they establish no payable-bill saving or payback.
 Present-NBT repricing stays separate from NEM re	Ordinary Stream-fed home outlets lose supply during an outage; constant-load runtime arithmetic does not establish circuit coverage.
 Present-NBT repricing stays separate from NEM re	Present-NBT repricing stays separate from NEM retained with no extra credit.
-Price panels against their own saving. After mat	After matched 0.8 kW portable output, panels add $456/yr with hypothetical extra credit or $140/yr without it.
+Price panels against their own saving. After mat	After matched 0.8 kW portable output, panels add $457/yr with hypothetical extra credit or $145/yr without it.
 Price panels against their own saving. After mat	These budgets exclude direct-DC clipping recovery.
-Production: 16,502 kWh/yr (CT meter; PVOutput an	Production: 16,502 kWh/yr (CT meter; PVOutput and derived series agree within ±2%, an arithmetic consistency check; their independence is not determined)
 Published DSGS settlements supply the $/kW payme	DSGS permits revenue alongside bill savings, but this partial-season backtest is never annualized or folded into package payback (§7).
 Published DSGS settlements supply the $/kW payme	Tesla's $150–350/season cap provides only a rough check on its scale.
 Purchase dates and odometers imply about 34,000 	This checks the scale of the records; it does not measure efficiency for the analysis year or explain differences from rated efficiency.
 Qualifying receptacle-connected PV systems have 	A component listing alone does not certify the complete system.
 Qualifying receptacle-connected PV systems have 	Qualifying receptacle-connected PV systems have a 1,200 W aggregate AC limit per dwelling.
 Qualifying receptacle-connected PV systems have 	The chaptered text grants approval relief and permits simple online notice; notice cannot require approval.
-Question 10: modeled NEM 2.0 grandfathering valu	Question 10: modeled NEM 2.0 grandfathering value before settlement: $2,106.33–$2,458.39/yr modeled
+Question 10: modeled NEM 2.0 grandfathering valu	Question 10: modeled NEM 2.0 grandfathering value before settlement: $2,092.69–$2,439.65/yr modeled
 Quiet-night floor method (usage evidence): analy	Any interval at or above 2 kW excludes that whole night.
 Quiet-night floor method (usage evidence): analy	The gate records behavior without establishing its cause.
 Quiet-night load: its cost and evidence limits	Quiet-night load: its cost and evidence limits
@@ -11091,9 +11290,9 @@ SB 868 was signed September 30, 2026 as Chapter 	This is an effective-date infer
 SGIP ratepayer-budget closure does not mean ever	Household eligibility and available funding remain undetermined (checked October 22, 2026).
 SGIP ratepayer-budget closure does not mean ever	SGIP ratepayer-budget closure does not mean every budget closed.
 Same battery, no new panels: saving/yr	Same battery, no new panels: saving/yr
-Saves ~$218/yr more than MID in the integrated p	Once the EV load moves to super-off-peak, there isn't enough expensive load left for the second pack to serve.
+Saves ~$250/yr more than MID in the integrated p	Once the EV load moves to super-off-peak, there isn't enough expensive load left for the second pack to serve.
 Seasonal totals cannot supply the missing hourly	ASHRAE's pickup-load convention supports overnight/pre-dawn concentration as physically plausible, without establishing this home's schedule.
-Seasonal totals cannot supply the missing hourly	November to March has 8,708 kWh imported and 3,645 kWh exported, but those totals do not show solar available during heating intervals.
+Seasonal totals cannot supply the missing hourly	November to March has 7,344 kWh imported and 3,113 kWh exported, but those totals do not show solar available during heating intervals.
 Seasonal totals cannot supply the missing hourly	Seasonal totals cannot supply the missing hourly schedule.
 See §8: the archived power sample does not measu	See §8: the archived power sample does not measure full-year clipping loss or establish an upgrade payback.
 Separately, the statements' printed charges of $	It is not the value of the unallocated heating therms.
@@ -11102,21 +11301,21 @@ Set weekday charging in the Tesla app to midnigh	The §9 model moves charging to
 Shared AC cap	Shared AC cap
 Should I add panels, install higher-capacity pan	Remaining headroom, component faults, and annual clipping loss remain not determined.
 Should I electrify gas appliances? Appliance sha	Electrical fit and gas-account closure remain unresolved.
-Simple payback depends on the heating schedule. 	No published schedule case repays that cost within 15 years; the shortest payback is 46.2 years, on the super-off-peak schedule at COP 4.2.
+Simple payback depends on the heating schedule. 	No published schedule case repays that cost within 15 years; the shortest payback is 47.8 years, on the super-off-peak schedule at COP 4.2.
 Simple payback depends on the heating schedule. 	The household's actual heating schedule is not determined.
 Simple payback depends on the heating schedule. 	With no positive saving, 3 have no payback: the on-peak schedule at COP 3.5, 4.2 and 2.8.
 Since the 2026 TOU change, a midday exported kWh	That cell alone cannot price the year's exports.
 Site limit. The 60 A battery breaker is 45 A ove	Site limit.
 Site limit. The 60 A battery breaker is 45 A ove	The breaker-position test is not determined.
 Site limit. The 60 A battery breaker is 45 A ove	The record lists four alternative connections and prices none.
-Solar/load data: The sources are Enphase SAM 876	That agreement is arithmetic consistency; the independence of the PVOutput and Enphase series is not determined.
+Solar/load data: The sources are Enphase SAM 876	The records do not establish sensor independence.
 Source: portable solar and storage artifact, cha	Actual cost and actual payback remain unknown.
 Sources for the comparison, operating accounts a	The study states the connection and source limits.
-Specific yield: 1,642 kWh/kW/yr · capacity facto	Specific yield: 1,642 kWh/kW/yr · capacity factor ~18.7%; component health remains undetermined
+Specific yield: 1,653 kWh/kW/yr · capacity facto	Specific yield: 1,653 kWh/kW/yr · capacity factor ~18.9%; component health remains undetermined
 Standard baskets include 1.6 kW DC of Renogy pan	It excludes the separate US allowance; its freight remains unquoted and excluded.
 Start with the free schedule change. Choose eith	Choose either purchase route only after its supported connection and complete cost are clear.
-Stay on EV-TOU-5. Change the EV schedule first: 	At 80% compliance, the modeled saving is $1,010/yr in one seeded draw.
-Stay on EV-TOU-5. Change the EV schedule first: 	Change the EV schedule first: moving charging into super-off-peak hours saves a modeled $1,222/yr at full compliance, with no new equipment.
+Stay on EV-TOU-5. Change the EV schedule first: 	At 80% compliance, the modeled saving is $670/yr in one seeded draw.
+Stay on EV-TOU-5. Change the EV schedule first: 	Change the EV schedule first: moving charging into super-off-peak hours saves a modeled $813/yr at full compliance, with no new equipment.
 Stay on EV-TOU-5. Change the EV schedule first: 	The free-change saving is an unrestricted compliance scenario: the model applies no trip deadline and no vehicle-availability check.
 Stay on EV-TOU-5. Change the EV schedule first: 	The saving from a specific charging schedule with actual departures is not determined.
 Storage-only additions retain the remaining lega	Storage-only additions retain the remaining legacy term under NEM-ST SC 9(d).
@@ -11124,7 +11323,7 @@ Stream needs its supported phase, circuit and co	Appliance-only access needs mea
 Summer's full-window trend is driven by one $0.0	After allowing for the selected break, the interval is −10.01 to +10.05%, which also includes no growth.
 Summer's full-window trend is driven by one $0.0	Its 95% interval is −4.73 to +3.95%, which includes no growth.
 Summer's full-window trend is driven by one $0.0	Summer growth is also not determined.
-Supercharging shift estimated: 1,300 kWh/yr supe	Supercharging shift estimated: 1,300 kWh/yr supercharged at ~$0.45/kWh vs 12.5¢ home super-off-peak is a 32.5¢/kWh spread worth ≤$423/yr, an upper bound since road-trip charging can't move home.
+Supercharging shift estimated: 1,300 kWh/yr supe	Supercharging shift estimated: 1,300 kWh/yr supercharged at ~$0.45/kWh vs the summer home super-off-peak rate of 12.5¢ is a 32.5¢/kWh spread worth ≤$423/yr, an upper bound since road-trip charging can't move home.
 Supporting analysis: controller limits and batte	Supporting analysis: controller limits and battery sizing
 Supporting comparison: hardware with on-peak-onl	Supporting comparison: hardware with on-peak-only operation
 Supporting comparisons: joint savings, complete 	Supporting comparisons: joint savings, complete costs and component limits
@@ -11137,20 +11336,21 @@ Ten-year ceiling	Ten-year ceiling
 Ten-year extra-cost ceiling	Ten-year extra-cost ceiling
 Ten-year extra-cost ceiling	Ten-year extra-cost ceiling
 Ten-year total initial-cost ceiling	Ten-year total initial-cost ceiling
+Tesla Charge Stats covers August 2025 to July 20	The record was captured on July 24, 2026 and keeps that period; it is not compared with the model year.
 Tesla Charge Stats covers August 2025 to July 20	This comparison cannot isolate charging losses.
 Tesla Powerwall 3 (PW3): 11.5 kW discharge capac	It cannot be applied to the price-aware packages below without a matching simulation.
-Tesla Powerwall 3 (PW3): 11.5 kW discharge capac	The assumed cost difference is roughly −$1,500; the −$270/yr savings difference belongs to the on-peak-only table above.
-That policy avoids 244.1 kg per year net but sav	That policy avoids 244.1 kg per year net but saves only $144.58, against the cost-focused policy's $2,464.25.
+Tesla Powerwall 3 (PW3): 11.5 kW discharge capac	The assumed cost difference is roughly −$1,500; the −$252/yr savings difference belongs to the on-peak-only table above.
+That policy avoids 228.1 kg per year net but sav	That policy avoids 228.1 kg per year net but saves only $147.40, against the cost-focused policy's $2,406.00.
 The $10.85/yr estimate averages 24 CCA-era billi	It excludes $338.87 of CEA export credits in 14 net-export cells and $23.01 in 4 mixed-sign cells.
 The $10.85/yr estimate averages 24 CCA-era billi	It uses each bill's same-date bundled comparison and only the net-import cells this analysis can price.
 The $10.85/yr estimate averages 24 CCA-era billi	Neither comparison changes the plan ranking or package recommendation.
 The $10.85/yr estimate averages 24 CCA-era billi	Those are CEA's amounts alone; the bundled amounts for the same cells are not determined (§10).
-The $136.35 interval-based saving is $68.65/yr b	No matched calculation changes one input at a time between the two, so the split of the gap between those differences is not determined.
-The $4,901 modeled annual balance before settlem	Another $488.15, 10.0%, is NBC on positive physical interval net for the no-purchase case.
-The $4,901 modeled annual balance before settlem	It is not a payable bill, and the settled amount is not determined.
-The $4,901 modeled annual balance before settlem	The $4,901 modeled annual balance before settlement already includes $289.60 of fixed daily charges, 5.9% of that balance.
-The $4,901 modeled annual balance before settlem	The fixed charge is the only cost floor unchanged by a purchase.
-The $5,900 increment mainly adds outage enduranc	Its ~$218/yr extra saving does not repay the increment within the pack's warranty.
+The $115.61 interval-based saving is $71.39/yr b	No matched calculation changes one input at a time between the two, so the split of the gap between those differences is not determined.
+The $4,431 modeled annual balance before settlem	Another $481.24, 10.9%, is NBC on positive physical interval net for the no-purchase case.
+The $4,431 modeled annual balance before settlem	It is not a payable bill, and the settled amount is not determined.
+The $4,431 modeled annual balance before settlem	The $4,431 modeled annual balance before settlement already includes $289.60 of fixed daily charges, 6.5% of that balance.
+The $4,431 modeled annual balance before settlem	The fixed charge is the only cost floor unchanged by a purchase.
+The $5,900 increment mainly adds outage enduranc	Its ~$250/yr extra saving does not repay the increment within the pack's warranty.
 The 2024 pre-cleaning median, 57.8 kWh per day, 	The 2024 pre-cleaning median, 57.8 kWh per day, is the lowest in the table; it does not measure dirt.
 The 2024 statement applies $128.39 of NEM genera	Its cause is not established.
 The 2024 statement applies $128.39 of NEM genera	That $123.33 change comes directly from the statement line; the analysis does not assign it to price or quantity.
@@ -11162,7 +11362,7 @@ The 3.84 kWh portable runtime example gives 9.14	These are arithmetic runtimes, 
 The 30% federal credit expired December 31, 2025	The DSGS backtest and current CEA program need separate eligibility checks, including the 2026 enrollment limit below.
 The 30% federal credit expired December 31, 2025	This analysis assumes no SGIP incentive.
 The 80% figure is one seeded draw; it is not an 	Source: data/behavior_rebuild.json → scenario_assumptions.
-The 80% figure is one seeded draw; it is not an 	The 25% house-load case moves 777.9 kWh on an assumed share, with no appliance identified.
+The 80% figure is one seeded draw; it is not an 	The 25% house-load case moves 779.8 kWh on an assumed share, with no appliance identified.
 The 80% figure is one seeded draw; it is not an 	The 80% figure is one seeded draw; it is not an average across draws.
 The AC-only comparator is Table 7's $10,431 case	Table 8's $13,808 AC-and-furnace baseline assumes simultaneous failure, which this analysis does not assume.
 The AC-only comparator is Table 7's $10,431 case	The AC-only comparator is Table 7's $10,431 case: replace failed AC and retain the furnace.
@@ -11185,19 +11385,21 @@ The NBT battery comparison uses published 2026 p	The NBT battery comparison uses
 The NBT battery comparison uses published 2026 p	Those future export prices do not yet exist.
 The TOU-DR-P wildcard is a separate interval-val	The TOU-DR-P wildcard is a separate interval-valued screen with assumed event dates.
 The actual baseline uses 12 detailed electric st	Its 31 billing periods cover 915 days of service, May 25, 2024 to November 25, 2026, with no gap between periods.
-The actual electric bill was $3,282/yr (~$274/mo	That historical bill is not the baseline for subtracting modeled savings.
-The actual electric bill was $3,282/yr (~$274/mo	The bill analysis accounts for part of the gap between the actual and modeled totals and leaves the rest unresolved.
+The actual electric bill was $3,964/yr (~$330/mo	That historical bill is not the baseline for subtracting modeled savings.
+The actual electric bill was $3,964/yr (~$330/mo	The bill analysis accounts for part of the gap between the actual and modeled totals and leaves the rest unresolved.
 The additional portable battery earns much less 	Each added purchase needs its own cost comparison; standalone savings cannot be added.
-The allocation places 141.05 of the regression's	No dollar value is determined for either part.
-The allocation places 141.05 of the regression's	Of those, 59.80 reach no statement: a daily cap holds each day's heating to that day's metered therms less the floor.
-The allocation places 141.05 of the regression's	The allocation places 141.05 of the regression's 205 heating therms/yr on statements and leaves 63.95 with neither conversion.
+The allocation places 138.73 of the regression's	No dollar value is determined for either part.
+The allocation places 138.73 of the regression's	Of those, 56.08 reach no statement: a daily cap holds each day's heating to that day's metered therms less the floor.
+The allocation places 138.73 of the regression's	The allocation places 138.73 of the regression's 197 heating therms/yr on statements and leaves 58.27 with neither conversion.
 The alternative excludes SDG&E's Generation comp	Credit banks, forfeiture of unused credits, bill floors and net surplus compensation are not modeled, so the settled value is not determined.
-The alternative excludes SDG&E's Generation comp	The alternative excludes SDG&E's Generation component and gives a $2,458.39/yr grandfathering value.
-The annual Enphase record shows 16,502 kWh of so	The three production series share 363 comparable days because the derived series excludes two daylight-saving dates (data/threeway_production_validation.csv).
-The annual Enphase record shows 16,502 kWh of so	Their agreement does not prove independent measurement or establish component condition.
+The alternative excludes SDG&E's Generation comp	The alternative excludes SDG&E's Generation component and gives a $2,439.65/yr grandfathering value.
+The annual Enphase record shows 16,616 kWh of so	The records do not establish sensor independence.
+The annual Enphase record shows 16,616 kWh of so	The three production series share 363 comparable days because the derived series excludes two daylight-saving dates (data/threeway_production_validation.csv).
+The annual Enphase record shows 16,616 kWh of so	Their agreement does not establish component condition.
 The annual cost is not an amount this analysis s	Each interval's reduction stops at its measured import, so later steps remove less energy than requested.
 The annual cost is not an amount this analysis s	The annual cost is not an amount this analysis shows can be removed.
 The annual cost is not an amount this analysis s	Use this sensitivity near the measured floor; do not scale it to any arbitrary reduction.
+The app records 612 home sessions in its own win	The detector merges back-to-back sessions, and the record does not establish that the two counts cover identical days.
 The approval-exemption section repeals January 1	Applicable future equipment and account treatment, and any compliance cost, remain unknown.
 The approval-exemption section repeals January 1	The text establishes neither automatic shutdown nor permanent exemption.
 The archive covers more than sixty days. Retaine	Retained voltage samples lie within the cited Range A limits.
@@ -11210,8 +11412,8 @@ The archived microinverter sample shows no susta	The IQ7X ceiling is about 315 V
 The archived microinverter sample shows no susta	The archived microinverter sample shows no sustained clipping plateau.
 The assumed, uncited 20% reserve applies only du	It is not a continuously held backup reserve.
 The assumed, uncited 20% reserve applies only du	The assumed, uncited 20% reserve applies only during declared event hours.
-The audited year's fixed charge was $264.10/yr, 	Changing generation provider cannot avoid NBC, but changed physical imports and exports can change it.
-The audited year's fixed charge was $264.10/yr, 	See the model and reconciliation limits in §14.
+The audited year's fixed charge was $289.60/yr, 	Changing generation provider cannot avoid NBC, but changed physical imports and exports can change it.
+The audited year's fixed charge was $289.60/yr, 	See the model and reconciliation limits in §14.
 The available bills show the limitation of a sin	The available bills show the limitation of a single historical rate index.
 The available inputs do not separate weather, so	That short-term result cannot correct the naïve four-year decline of 5.2% or bound annual weather and soiling effects.
 The available inputs do not separate weather, so	The August 12, 2024 cleaning study estimates an 11.8% production gain after about 134 dry days, or 4.4 months without rain.
@@ -11222,15 +11424,15 @@ The backtest covers only a partial 2025 season. 	The backtest covers only a part
 The balcony solar and portable storage compariso	Do not add standalone savings.
 The balcony solar and portable storage compariso	Its supporting study states the equipment and connection limits.
 The balcony solar and portable storage compariso	SB 868 qualification alone does not switch tariffs or establish export compensation.
-The battery model withholds service from every i	The other 840.7 kWh is not detected EV charging and stays in place.
+The battery model withholds service from every i	The other 726.4 kWh is not detected EV charging and stays in place.
 The battery model withholds service from interva	The free schedule change moves only the part of that off-peak load the session detector assigns to EV charging; the rest stays in place.
 The battery payback above excludes virtual power	The battery payback above excludes virtual power plant revenue.
 The battery payback above excludes virtual power	This backtest covers a partial season, and household enrollment remains undetermined.
 The battery study checks settlement for the inte	That result covers charging intervals only.
 The battery study checks settlement for the inte	The weekday/off-peak-day split is therefore modeled; no day-typed record remains to reconstruct it.
-The bill analysis assigns about 4.5% of the gap 	Its cause is not isolated, and the share that TOU window shape causes is not determined.
-The bill analysis assigns about 4.5% of the gap 	The rest remains undetermined.
-The bill analysis assigns about 4.5% of the gap 	These checks do not fully reconcile the model with actual bills.
+The bill analysis assigns about 6.3% of the gap 	Its cause is not isolated, and the share that TOU window shape causes is not determined.
+The bill analysis assigns about 6.3% of the gap 	The rest, about 81%, remains undetermined.
+The bill analysis assigns about 6.3% of the gap 	These checks do not fully reconcile the model with actual bills.
 The bill corpus has 198 priced cells across 31 p	The rates permit a gap calculation, but neither season has enough evidence to establish its growth.
 The billing-history export shows $0.00 current c	A payment column does not measure cost.
 The billing-history export shows $0.00 current c	The statement explains the deferral: “*Payment not required for NEM charges.
@@ -11249,7 +11451,7 @@ The canonical price-aware purchase simulation ho	The canonical price-aware purch
 The canonical price-aware purchase simulation ho	The canonical price-aware purchase simulation holds no standing backup reserve.
 The capacity sweep uses standalone generic stora	Compare its own extra saving with its own extra cost ceiling.
 The capacity sweep uses standalone generic stora	The capacity sweep uses standalone generic storage without home storage or new PV.
-The carbon-focused policy uses the same control 	Its 185.0 and 205.6 kg/MWh charge/discharge thresholds include the round-trip-efficiency margin, so an allowed pair cannot itself increase emissions.
+The carbon-focused policy uses the same control 	Its 181.8 and 202.1 kg/MWh charge/discharge thresholds include the round-trip-efficiency margin, so an allowed pair cannot itself increase emissions.
 The ceilings below price only the added balcony 	Actual complete quotes and ownership costs remain unknown.
 The ceilings below price only the added balcony 	The ceilings below price only the added balcony system.
 The ceilings below price only the added balcony 	They exclude the proposed home battery's cost.
@@ -11259,12 +11461,13 @@ The charging-source and stress cases use a separ	The NBT sensitivity prices sign
 The charging-source and stress cases use a separ	The charging-source and stress cases use a separate generic output cap; they are not the primary matched comparison.
 The charts need JavaScript. The source tables re	The source tables remain readable below for the default summer case, without home storage.
 The check rebuilds the utility's billed energy t	It does not check every rate, fee, or dollar charge.
+The check rebuilds the utility's billed energy t	July 4, 2026 fell on a Saturday, and the audit does not determine how the statements treated it.
 The cited 2025 California Statewide Codes & Stan	A 3-ton system likely costs less, but this analysis does not quantify that difference.
 The cited 2025 California Statewide Codes & Stan	The study tabulates 2026 first costs only for a 4-ton example: Table 8 gives $14,529 for a heat pump and air handler.
 The combined event calendar gives $138.52 net, b	It combines all 14 aggregations and sets an upper bound on event frequency, not revenue.
 The combined event calendar gives $138.52 net, b	Its comparison run omits event-forcing in the month excluded from revenue.
 The combined event calendar gives $138.52 net, b	The combined event calendar gives $138.52 net, but represents no single household.
-The combined-install calculation continues to us	The combined-install calculation continues to use standalone costs, so the extra-cost basis does not change its $203.91 saving.
+The combined-install calculation continues to us	The combined-install calculation continues to use standalone costs, so the extra-cost basis does not change its $180.90 saving.
 The comparison fixes capacity at 13.5 kWh, disch	It cannot create exports the house did not generate.
 The component subtotals exclude US sales tax, mo	Installed quotes remain unknown.
 The component subtotals exclude US sales tax, mo	The component subtotals exclude US sales tax, mounts, meter installation, site wiring, other accessories and labor.
@@ -11294,26 +11497,26 @@ The dryer and cooking benchmark high ends total 	Those assumptions conflict with
 The electric model also adds both loads before i	A positive difference needs an energy-netting or NBC zero boundary.
 The electric model also adds both loads before i	Monthly energy charges and interval NBC are convex in added load: the full-precision joint increase cannot be lower than the separate sum.
 The electric model also adds both loads before i	Physical overlap alone does not create it; within unchanged linear regions, the costs agree.
-The endpoints are partial calendar months. Neith	Neither July bucket is annualized.
+The endpoints are partial calendar months. Neith	Neither one is annualized.
 The equipment artifact supplies every case, cost	Do not add these standalone savings to a NEM home-battery result.
 The equipment artifact supplies every case, cost	The supporting study gives source and model limits.
 The equipment below is installed. Battery config	Battery configurations elsewhere in this report are hypothetical.
-The evidence supports a broad soiling estimate o	Rain after long dry spells recovers only 0 to 3.4% in the past year.
+The evidence supports a broad soiling estimate o	Rain after long dry spells recovers only 0 to 3.4% in the soiling study's own year, July 24, 2025 to July 23, 2026.
 The financial source table below gives assumed c	The financial source table below gives assumed complete costs and conditional simple paybacks.
 The first group contains imports with printed pr	The second group includes exports without a comparable printed price.
 The fit counts consecutive prints at the same sp	The study covers delivery only and does not join the separate generation-rate artifact.
 The following sensitivity raises only EU-derived	Each payback uses the assumed 1,200 W case; the main table also shows the 800 W reference.
 The following sensitivity raises only EU-derived	The following sensitivity raises only EU-derived prices.
 The following sensitivity raises only EU-derived	The premiums are assumptions, not forecasts.
-The free EV-charging fix is worth a modeled $1,2	After that change, a hypothetical Tesla Powerwall 3 models its own $2,378/yr (~6.1-yr payback).
+The free EV-charging fix is worth a modeled $813	After that change, a hypothetical Tesla Powerwall 3 models its own $2,339/yr (~6.2-yr payback).
 The free schedule change is the starting point. 	Keeping the existing rooftop with no added hardware costs nothing and adds no battery backup.
 The free schedule change is the starting point. 	The table compares hypothetical purchases with that same baseline; it excludes the free saving.
 The free-change saving is an unrestricted compli	Installed payback is not determined until a supported connection has a quote.
 The free-change saving is an unrestricted compli	The battery payback is a hardware-only figure at an estimated price.
 The free-change saving is an unrestricted compli	The free-change saving is an unrestricted compliance scenario: the model applies no trip deadline and no vehicle-availability check.
 The free-change saving is an unrestricted compli	The saving from a specific charging schedule with actual departures is not determined.
-The full case takes 911.0 kWh from on-peak, 312.	The dollar share of each time band is not determined, and kWh shares are not dollar shares.
-The gap between the actual and modeled totals is	The gap between the actual and modeled totals is $1,619.16, and $1,236.21 of it is unresolved.
+The full case takes 516.2 kWh from on-peak, 312.	The dollar share of each time band is not determined, and kWh shares are not dollar shares.
+The gap between the actual and modeled totals is	The gap between the actual and modeled totals is $467.08, and $378.17 of it is unresolved.
 The gas meter cannot separate the water heater f	The gas meter cannot separate the water heater from other non-heating appliances.
 The gate selects nights by measured power. It do	EV charging is an obvious candidate for excluded nights, but a dryer or well pump triggers the same rule.
 The gate selects nights by measured power. It do	It does not diagnose an appliance.
@@ -11323,7 +11526,7 @@ The generic case adds 1 kW DC of panels and 3.84	Home-battery discharge keeps it
 The generic case adds 1 kW DC of panels and 3.84	New PV and portable discharge share a 0.8 kW AC cap.
 The heat-pump conversion can save or increase an	The model has daily gas and weather records, but no measured heating schedule within each day.
 The heating-degree-day regression assigns up to 	Its actual share is not determined. modeled · HDD regression modeled
-The heating-degree-day regression assigns up to 	The heating-degree-day regression assigns up to 137 therms/yr to that shared floor.
+The heating-degree-day regression assigns up to 	The heating-degree-day regression assigns up to 126 therms/yr to that shared floor.
 The high ends together exceed the entire floor, 	A dryer conversion, if needed, is not priced.
 The high ends together exceed the entire floor, 	None is a measured share or a bound on the true share.
 The high ends together exceed the entire floor, 	The high ends together exceed the entire floor, so both cannot apply here at once alongside the known gas water heater.
@@ -11345,7 +11548,7 @@ The knee, the first capacity increment that no l	It does not depend on visual ju
 The knee, the first capacity increment that no l	Neither shipping product sits there: 13.5 kWh leaves some value below 15 kWh unclaimed; 27 kWh exceeds the knee.
 The knee, the first capacity increment that no l	The knee, the first capacity increment that no longer pays for itself within the Powerwall 3's 10-year warranty, lands at 20 kWh in both scenarios.
 The left axis shows measured imports and physica	It is not a settled bill.
-The left axis shows measured imports and physica	The series excludes the $289.60/yr daily fixed charge and $488.15/yr of non-bypassable charges.
+The left axis shows measured imports and physica	The series excludes the $289.60/yr daily fixed charge and $481.24/yr of non-bypassable charges.
 The legal evidence explains the qualifying PV ex	Export compensation and future account treatment remain undetermined.
 The lifetime model applies the recent load/value	The model does not calculate an uncertainty interval for these dates.
 The lifetime model reaches the gross solar cost 	Future cleaning payback and cadence remain undetermined (§12).
@@ -11355,13 +11558,13 @@ The lifetime model reaches the gross solar cost 	Two inputs that the evidence do
 The lower axis measures imported kWh; the upper 	Gross import cost excludes export settlement and other bill components, so it is neither the annual bill nor an available saving.
 The manufacturer advertised one EcoFlow Stream U	The main generic storage configuration is not an exact certified Stream package.
 The manufacturer advertised one EcoFlow Stream U	This equipment price excludes panels, connection work, tax, and other costs.
-The matched portable-only case buys 1,278 kWh of	Delivered energy is not dollar saving.
-The matched portable-only case buys 1,278 kWh of	The matched portable-only case buys 1,278 kWh of grid charging and diverts 533 kWh of existing solar.
+The matched portable-only case buys 1,279 kWh of	Delivered energy is not dollar saving.
+The matched portable-only case buys 1,279 kWh of	The matched portable-only case buys 1,279 kWh of grid charging and diverts 528 kWh of existing solar.
 The meter shows when the home buys power and exp	The home has no installed battery.
 The meter's 1am to 5am import floor has a median	The full quiet-night account prices the same assumption a second way and explains the difference.
 The meter's 1am to 5am import floor has a median	The selection excludes every night with a high-power interval.
 The mixed policy discharges when electricity is 	The mixed policy discharges when electricity is expensive or dirty, and grid-charges only when it is both cheap and clean.
-The model allocates each statement's billed ther	Only 141.05 of the regression's 205 heating therms fit.
+The model allocates each statement's billed ther	Only 138.73 of the regression's 197 heating therms fit.
 The model assumes access to whole-meter load. Ac	A refrigerator-only connection cannot claim these savings.
 The model assumes access to whole-meter load. Ac	Actual circuits, phase coverage, sensing, and controller coordination remain unknown.
 The model assumes access to whole-meter load. Ac	New exports receiving NEM credit remain a hypothetical pricing case.
@@ -11370,26 +11573,27 @@ The model nets energy within each month and TOU 	For NBC, it subtracts exports f
 The model nets energy within each month and TOU 	Storage-only additions retain the remaining term subject to the NEM-ST SC 9(d) SGIP exception.
 The model nets energy within each month and TOU 	The NBC comparison below supports that basis but leaves utility mechanics unresolved.
 The model physically moves energy into destinati	The NEM model retains its stated limits (analysis/behavior_rebuild.py).
+The model reaches the $37,845 gross cost during 	Every margin is above $69, the value of the last seven days of production, so no margin is thin.
 The model reaches the $37,845 gross cost during 	It is an estimated crossover, not an observed recovery of cash. modeled · 2020–2026
 The model reaches the $37,845 gross cost during 	No recovery date is established.
-The model reaches the $37,845 gross cost during 	The model reaches the $37,845 gross cost during 2026 in all six stored cases, $16 to $2,353 above it by Jul 23, 2026; no recovery date is established; modeled value ~$5,000/yr
+The model reaches the $37,845 gross cost during 	The model reaches the $37,845 gross cost during 2026 in all six stored cases, $1,836 to $4,159 above it by Nov 25, 2026; no recovery date is established; modeled value ~$5,000/yr
 The model reaches the $37,845 gross cost during 	This is simple break-even in nominal dollars, without discounting or capital opportunity cost.
 The model records a delivered cost for each stor	It discharges a batch only when the avoided import costs more at that decision.
 The model records a delivered cost for each stor	Later actions can change monthly settlement, so this does not guarantee a final profit on each batch.
 The model stores solar surplus only when its lat	The model stores solar surplus only when its later value exceeds the export credit given up.
 The model treats cooling cost as roughly equal t	The model treats cooling cost as roughly equal to a comparable AC replacement and does not re-bill it separately.
 The model uses saved SAM load and derived produc	It does not stretch 29 days into 32.
-The model values NEM 2.0 grandfathering at $2,10	This is a pre-settlement scenario value: the difference between two modeled annual totals.
-The modeled policy captures 96.9% of the maximum	The modeled policy captures 96.9% of the maximum under these assumptions.
+The model values NEM 2.0 grandfathering at $2,09	This is a pre-settlement scenario value: the difference between two modeled annual totals.
+The modeled policy captures 96.7% of the maximum	The modeled policy captures 96.7% of the maximum under these assumptions.
 The modeled policy leaves little value unclaimed	A day-ahead schedule alone does not establish that result.
-The modeled water-heater step avoids up to $360/	The modeled water-heater step avoids up to $360/yr of gas, with its share unverified.
-The modeled water-heater step avoids up to $360/	Their presence and conversion costs are not determined, so this is not a confirmed plan to close the gas account.
-The next term changes modeled cost by −$273.12, 	Billed TOU-only generation dollars are $290.53 below a continuous-window model of the same bill-aligned window.
-The next term changes modeled cost by −$273.12, 	It is a measured difference between billed and modeled dollars; its cause is not isolated.
-The next term changes modeled cost by −$273.12, 	No run changes only the TOU calendar, so the share that window shape causes is not determined.
+The modeled water-heater step avoids up to $318/	The modeled water-heater step avoids up to $318/yr of gas, with its share unverified.
+The modeled water-heater step avoids up to $318/	Their presence and conversion costs are not determined, so this is not a confirmed plan to close the gas account.
+The next term changes modeled cost by −$76.48, a	Billed TOU-only generation dollars are $99.66 below a continuous-window model of the same bill-aligned window.
+The next term changes modeled cost by −$76.48, a	It is a measured difference between billed and modeled dollars; its cause is not isolated.
+The next term changes modeled cost by −$76.48, a	No run changes only the TOU calendar, so the share that window shape causes is not determined.
 The nine-year-locked schedule rises between year	That future import effect is not modeled here, so the net direction by 2039 is not determined.
 The official text endpoint returned an access er	Existing hardwired rooftop PV appears separate from the defined qualifying devices; that reading does not establish a battery-only exemption or new-export credit.
-The optimizer excludes the daily fixed charge be	After that charge is added, rates.bill_nem reproduces its bill to $5.9×10−12, within the $0.000001 bound.
+The optimizer excludes the daily fixed charge be	After that charge is added, rates.bill_nem reproduces its bill to $1.6×10−12, within the $0.000001 bound.
 The optimizer excludes the daily fixed charge be	The optimizer excludes the daily fixed charge because dispatch cannot change it.
 The owner excludes the intentional home-lab load	The owner excludes the intentional home-lab load from recommended savings.
 The owner identifies the load as home-lab comput	The owner identifies the load as home-lab computer systems and does not plan to reduce it.
@@ -11404,10 +11608,10 @@ The per-aggregation range uses unconditional cha	The range on the price-aware po
 The power sweep's cost and payback are separatel	The power sweep's cost and payback are separately not determined (no real quote isolates power-only cost).
 The pre-fit adequacy rule needs at least three d	A spread-growth claim needs both cells to pass that rule and the full-window 95% interval to exclude zero.
 The pre-fit adequacy rule needs at least three d	Its interval must exclude zero after adjustment for that selection.
-The price map values that load at about $3,155/y	These are two modeled calculations with shared rates and assumptions; their agreement does not establish independent measurement.
-The price-aware battery policy used in §6 and §7	It grid-charges only in super-off-peak, including overnight when average intensity is 270.1 kg/MWh versus 158.4 on-peak.
-The price-aware policy gives 4,930.2 kg CO₂ per 	The price-aware policy gives 4,930.2 kg CO₂ per year net versus 4,487.2 without a battery.
-The price-aware policy gives 4,930.2 kg CO₂ per 	Under this accounting, the no-battery baseline has lower attributed emissions.
+The price map values that load at about $3,060/y	These are two modeled calculations with shared rates and assumptions; their agreement does not establish independent measurement.
+The price-aware battery policy used in §6 and §7	It grid-charges only in super-off-peak, including overnight when average intensity is 265.5 kg/MWh versus 157.1 on-peak.
+The price-aware policy gives 4,777.3 kg CO₂ per 	The price-aware policy gives 4,777.3 kg CO₂ per year net versus 4,362.8 without a battery.
+The price-aware policy gives 4,777.3 kg CO₂ per 	Under this accounting, the no-battery baseline has lower attributed emissions.
 The price-aware policy tests both charging and d	Average solar surplus of ~27 kWh/day does not establish the midday energy available; timing, price, and charge limits still matter.
 The price-aware policy tests both charging and d	It accepts a charge only when a conservative estimate of delivered cost passes the price test.
 The primary simulation uses a 0.8 kW shared outp	Neither number establishes a particular product's supported output.
@@ -11415,26 +11619,26 @@ The primary simulation uses a 0.8 kW shared outp	The 4pm-to-midnight example is 
 The primary simulation uses a 0.8 kW shared outp	The primary simulation uses a 0.8 kW shared output cap.
 The principal case combines SDG&E Delivery and G	SDG&E describes its published Generation component as applying to bundled customers, and the source search found no CEA document specifying its generation-credit component.
 The principal case combines SDG&E Delivery and G	This assumption has sources, but those sources do not demonstrate CEA settlement.
-The quiet-night floor is 1.03 kW median, with a 	It uses only 43 of 365 nights whose 1am to 5am maximum stays below 2 kW.
-The quiet-night floor is 1.03 kW median, with a 	The gate excludes 88.2% of nights.
-The quiet-night floor is 1.03 kW median, with a 	These quiet nights form a minority of the year and do not describe the typical night.
-The range reflects when this array exports: 64.6	It excludes changes in non-bypassable charges (NBC).
-The range reflects when this array exports: 64.6	Those charges depend separately on each interval's physical flows; monthly energy credits do not erase them.
+The quiet-night floor is 1.00 kW median, with a 	It uses only 47 of 365 nights whose 1am to 5am maximum stays below 2 kW.
+The quiet-night floor is 1.00 kW median, with a 	The gate excludes 87.1% of nights.
+The quiet-night floor is 1.00 kW median, with a 	These quiet nights form a minority of the year and do not describe the typical night.
+The range reflects when this array exports: 64.9	It excludes changes in non-bypassable charges (NBC).
+The range reflects when this array exports: 64.9	Those charges depend separately on each interval's physical flows; monthly energy credits do not erase them.
 The rate-escalation sensitivity keeps TOU window	The bills show a separate structural change: weekday 10am–2pm became super-off-peak at the start of March 2026. tou_audit.py leaves the same 0.54 kWh residual on the enclosing statement with a changeover on 2026-02-28, 2026-03-01 or 2026-03-02, so it cannot separate those three days.
-The remaining −$1,236.21, about 76.3% of the gap	That alignment does not establish its cause.
-The remaining −$1,236.21, about 76.3% of the gap	The remaining −$1,236.21, about 76.3% of the gap, is not determined.
+The remaining −$378.17, about 81.0% of the gap, 	That alignment does not establish its cause.
+The remaining −$378.17, about 81.0% of the gap, 	The remaining −$378.17, about 81.0% of the gap, is not determined.
 The saved GR-Residential gas statements show var	Direct checks of a 9-therm summer bill and a 61-therm winter bill find only per-therm charges or percentages of them.
-The saved SAM8760 load series totals 29,857 kWh,	The export does not establish where its sensor sits or whether it uses an independent instrument.
+The saved SAM8760 load series totals 29,628 kWh,	The export does not establish where its sensor sits or whether it uses an independent instrument.
 The schedule also forecasts the excluded high-po	The schedule also forecasts the excluded high-power intervals from yesterday's pattern; a controller does not know tomorrow's loads.
-The schedule ranges are +$296.33/yr to −$154.61/	These plausible concentrated schedules do not set mathematical extremes.
+The schedule ranges are +$286.00/yr to −$156.05/	These plausible concentrated schedules do not set mathematical extremes.
 The separate flat-price midday-timer calculation	No matched calculation moves from one estimate to the other one input at a time, so the split of the gap is not determined.
 The separate flat-price midday-timer calculation	Space heating needs its own hourly cases because a thermostat cannot follow a discretionary water-heater timer.
-The separate flat-price midday-timer calculation	Within the interval model, the schedule cases change only the schedule: a super-off-peak timer raises net savings from $136.35 to $288.00/yr.
+The separate flat-price midday-timer calculation	Within the interval model, the schedule cases change only the schedule: a super-off-peak timer raises net savings from $115.61 to $252.55/yr.
 The shared-cap comparison uses the same post-fre	A monthly saving is a complete modeled bill difference, not the retail value of battery output.
 The shared-cap comparison uses the same post-fre	A quoted product must support its assumed load access and schedule.
 The shared-cap comparison uses the same post-fre	The shared-cap comparison uses the same post-free-fix baseline and frozen June 2026 rates.
 The simulation in data/deep_results.json uses th	Its escalation range is an assumption, as each row of the table is; no artifact derives either from this household's bills.
-The simulation in data/deep_results.json uses th	The simulation varies only escalation, fade and installed price; dispatch stays fixed at the $2,378 baseline.
+The simulation in data/deep_results.json uses th	The simulation varies only escalation, fade and installed price; dispatch stays fixed at the $2,339 baseline.
 The simulation in data/deep_results.json uses th	These sensitivities do not measure future growth.
 The single 2024-06-27 vs 2026-07-02 statement pa	The single 2024-06-27 vs 2026-07-02 statement pair, energy-only (5 cells) — the same comparison bill_decomposition.py runs alone
 The spread study uses printed bill rates from da	Settlement-zero rows are excluded only if kWh is nonpositive.
@@ -11456,8 +11660,8 @@ The summer-extension case is hypothetical. No ad	The summer-extension case is hy
 The table grows first-year savings by assumed pe	Battery savings depend on their price gap: prices can rise together without increasing that gap.
 The table grows first-year savings by assumed pe	It does not price charging and discharging separately in each future year.
 The table grows first-year savings by assumed pe	The table grows first-year savings by assumed percentages and applies fade.
-The table starts with $2,378/yr of additional ba	Evening-only operation supplies the lower-saving policy case at $1,718/yr.
-The table starts with $2,378/yr of additional ba	The evening-only saving after the change is not determined.
+The table starts with $2,339/yr of additional ba	Evening-only operation supplies the lower-saving policy case at $1,660/yr.
+The table starts with $2,339/yr of additional ba	The evening-only saving after the change is not determined.
 The threshold is an assumption about the load. A	A $14,500 battery should not receive credit for a saving available through the free schedule change (§7, LOW).
 The threshold is an assumption about the load. A	The threshold is an assumption about the load.
 The true panel degradation rate is not determine	Lower output in 2023 does not establish its cause or diagnose a failed panel or inverter.
@@ -11465,13 +11669,13 @@ The true panel degradation rate is not determine	The true panel degradation rate
 The two directions disagree in sign: Direction A	A percent difference between them has no meaningful base, so none is stated.
 The two directions disagree in sign: Direction A	Those two amounts also have opposite signs, so no ratio is stated.
 The two methods differ in more than their rates.	No run changes one input or billing rule at a time, so the cause of that difference is not determined.
-The two methods differ in more than their rates.	Their no-battery EV-TOU-5 totals are $4,901.38 on the bill-derived engine and $4,881.73 on the table-rate method, a difference of $19.65.
+The two methods differ in more than their rates.	Their no-battery EV-TOU-5 totals are $4,431.21 on the bill-derived engine and $4,413.40 on the table-rate method, a difference of $17.81.
 The unanswered household.appliance_fuels field l	Private panel-schedule detail does not supply the permitted public answer.
 The unanswered household.appliance_fuels field l	The unanswered household.appliance_fuels field leaves gas cooking and dryer use unresolved.
 The unanswered household.appliance_fuels field l	These are not measurements of this household.
 The vertical axis shows the delivery-only on-pea	The vertical axis shows the delivery-only on-peak minus super-off-peak price gap, in dollars per kWh.
-The water heater can avoid at most $360.38/yr of	The meter does not establish its share.
-The water heater can avoid at most $360.38/yr of	The water heater can avoid at most $360.38/yr of gas cost if it uses the entire non-heating floor.
+The water heater can avoid at most $318.06/yr of	The meter does not establish its share.
+The water heater can avoid at most $318.06/yr of	The water heater can avoid at most $318.06/yr of gas cost if it uses the entire non-heating floor.
 The widened and later on-peak cases are historic	This supports the direction and scale of the scenarios, not their exact clock hours.
 These 22 cases start after the free EV change, r	Charging uses new PV or super-off-peak grid energy through a common 1.2 kW limit.
 These 22 cases start after the free EV change, r	These 22 cases start after the free EV change, retain the rooftop and add no separate NEM home battery.
@@ -11525,10 +11729,10 @@ This screen charges outside on-peak, tops up to 	It values interval flows direct
 This screen charges outside on-peak, tops up to 	This screen charges outside on-peak, tops up to a partial charge, and discharges only on-peak.
 This statement belongs to the 699-day comparison	The excluded export scope remains material.
 Those fitted production levels belong to billing	Those fitted production levels belong to billing periods of different lengths, so they do not support a clean year-over-year production percentage.
-Together these charges equal 21.1% / 59.4% / 71.	The charges do not form a second fixed floor: larger batteries or more solar can change the NBC portion.
-Together these charges equal 21.1% / 59.4% / 71.	Those balances precede annual settlement, so these are not shares of a payable bill.
+Together these charges equal 21.3% / 60.1% / 74.	The charges do not form a second fixed floor: larger batteries or more solar can change the NBC portion.
+Together these charges equal 21.3% / 60.1% / 74.	Those balances precede annual settlement, so these are not shares of a payable bill.
 Together, the sourced delivery and fixed-charge 	Any such difference remains inside the unresolved amount.
-Together, the sourced delivery and fixed-charge 	It can offset or add to the −$72.89, and the missing rates prevent a bound on the total vintage effect.
+Together, the sourced delivery and fixed-charge 	It can offset or add to the −$29.46, and the missing rates prevent a bound on the total vintage effect.
 Together, the sourced delivery and fixed-charge 	That is only the portion this analysis can price.
 Together, the sourced delivery and fixed-charge 	The calculation prices those kWh at the current rate on both sides, so their rate difference is omitted.
 Two generation-side charges have no counterpart 	Neither is a rate-vintage or window-shape effect.
@@ -11536,7 +11740,7 @@ Two generation-side charges have no counterpart 	Two generation-side charges hav
 Two inputs that the evidence does not settle set	In the main scenario, every change date from Feb 28, 2026 to May 1, 2026 gives each metered interval the same TOU period, so the committed evidence cannot separate those dates.
 Two inputs that the evidence does not settle set	The second is the assumed March and April weekday midday window.
 Two inputs that the evidence does not settle set	Two inputs that the evidence does not settle set those results.
-Two inputs that the evidence does not settle set	Without it, the bill audit leaves the change date open only from Feb 28, 2026 to Mar 2, 2026, one day either side of the configured date, and the model reaches the cost on Mar 1, 2026, with a margin of $2,338 to $2,353.
+Two inputs that the evidence does not settle set	Without it, the bill audit leaves the change date open only from Feb 28, 2026 to Mar 2, 2026, one day either side of the configured date, and the model reaches the cost between Feb 28, 2026 and Mar 1, 2026, with a margin of $4,143 to $4,159.
 Two modeled load shapes assign most of the print	It does not measure growth in physical gross imports.
 Two provider effects sit outside this energy-onl	Bundled generation includes a PCIA-equivalent component that it does not itemize per kWh.
 Two provider effects sit outside this energy-onl	That cost sits outside the −$10.85/yr, and its total across the corpus is not determined.
@@ -11552,7 +11756,7 @@ Use the actual bills for absolute spending. Savi	§14 states the separate limits
 VPP revenue: hypothetical battery on the 2025 ev	VPP revenue: hypothetical battery on the 2025 event calendar modeled
 Was paying for panel cleaning worth it, and what	Dollar recovery and the best cleaning schedule remain undetermined.
 Weekday 10am to 2pm has the same super-off-peak 	But this carbon study does not re-bill a midday-only schedule.
-Weekday 10am to 2pm has the same super-off-peak 	The $1,222 saving belongs to the separate EV-shift model; midday-only dollar savings need a separate interval calculation.
+Weekday 10am to 2pm has the same super-off-peak 	The $813 saving belongs to the separate EV-shift model; midday-only dollar savings need a separate interval calculation.
 Weekday 10am to 2pm has the same super-off-peak 	The fleet has no internal-combustion vehicles; its roughly 34,000 annualized ownership-period miles use this solar and grid mix.
 What behavior changes are worth real money? The 	Charging, cooling, and other load studies have separate limits; overlapping savings cannot be added.
 What is NEM 2.0 grandfathering actually worth pe	The best purchase date around NEM expiry remains not determined.
@@ -11573,29 +11777,30 @@ Winter's full-window fit does not establish grow	Its 95% interval is −6.89 to 
 Winter's full-window fit does not establish grow	Winter growth is not determined.
 Winter's full-window fit does not establish grow	Winter's full-window fit does not establish growth.
 With 20% reserve, the combined calendar misses 2	It predates the load record and has no published payment rate here, so it contributes no revenue.
-With gas at each statement's own rates, the inst	If the furnace follows the water heater, its incremental saving is $67.56/yr, for a final-step payback of 215.1 years; as the only conversion, its standalone payback is 167.0 years.
-With gas at each statement's own rates, the inst	If the water heater follows the furnace, its incremental saving is $116.89/yr, for a final-step payback of 35.9 years; as the only conversion, its standalone payback is 30.8 years.
+With gas at each statement's own rates, the inst	If the furnace follows the water heater, its incremental saving is $65.29/yr, for a final-step payback of 222.5 years; as the only conversion, its standalone payback is 179.3 years.
+With gas at each statement's own rates, the inst	If the water heater follows the furnace, its incremental saving is $99.88/yr, for a final-step payback of 42.1 years; as the only conversion, its standalone payback is 36.3 years.
 With gas at each statement's own rates, the inst	Two illustrative sequences price each appliance as the final step.
 With gas at each statement's own rates, the inst	With gas at each statement's own rates, the installation order is not determined, because the record lacks the installation dates, a discount rate and the decision objective.
-With no recurring fixed charge to release, that 	As the only conversion, the furnace has a standalone payback of 167.0 years; meter release adds $0.
+With no recurring fixed charge to release, that 	As the only conversion, the furnace has a standalone payback of 179.3 years; meter release adds $0.
 With no recurring fixed charge to release, that 	With no recurring fixed charge to release, that charge supplies no reason to choose a conversion order.
-With panels and no extra credit, the battery cha	Imports are 22,879 kWh; physical exports are 10,743 kWh, but only 9,560 kWh receive modeled credit.
-With panels and no extra credit, the battery cha	With panels and no extra credit, the battery charges from 1,267 grid, 333 existing-solar and 170 new-solar kWh.
-Without extra-export credit, panels alone change	Panels plus portable storage give $742/yr against the same no-storage starting case.
+With panels and no extra credit, the battery cha	Imports are 22,602 kWh; physical exports are 10,808 kWh, but only 9,619 kWh receive modeled credit.
+With panels and no extra credit, the battery cha	With panels and no extra credit, the battery charges from 1,267 grid, 331 existing-solar and 164 new-solar kWh.
+Without extra-export credit, panels alone change	Panels plus portable storage give $743/yr against the same no-storage starting case.
 Without extra-export credit, panels alone change	The cost ceilings and high-output equipment cases use this generic study's assumptions.
-Without extra-export credit, panels alone change	Without extra-export credit, panels alone change the modeled bill by $103/yr in savings.
+Without extra-export credit, panels alone change	Without extra-export credit, panels alone change the modeled bill by $107/yr in savings.
 Without the March and April weekday midday windo	No audited statement tests the window, so the gross break-even date is not determined.
-Without the March and April weekday midday windo	Without the March and April weekday midday window, the pre-2026 blended value is $0.45 per kWh and cumulative value reaches $40,191 by Jul 23, 2026 at the configured change date.
+Without the March and April weekday midday windo	Without the March and April weekday midday window, the pre-2026 blended value is $0.45 per kWh and cumulative value reaches $41,996 by Nov 25, 2026 at the configured change date.
 Years before 2026 use the earlier TOU windows. S	Earlier years have no interval data to score, so the model assumes the same windows for them.
 Years before 2026 use the earlier TOU windows. S	No audited statement before March 2026 covers those months.
 data/weather_results.json records archived daily	It is not metered A/C consumption, and it does not establish on-peak cooling energy, hot-year costs, or achievable pre-cooling savings.
+data/weather_results.json records archived daily	The archived record states no period of its own and is not recomputed on the model year.
 data/weather_results.json records archived daily	The repository does not contain a generator that reproduces this calculation.
 data/weather_results.json records archived daily	data/weather_results.json records archived daily-temperature regression estimates, including about 1,740 kWh/yr attributed to cooling.
 hypothetical	hypothetical
 modeled The cost calculation accounts for monthl	Each counterfactual re-bill agrees to the penny, without block-pricing error.
 modeled The cost calculation accounts for monthl	None of these buckets crosses zero on this run, so their separate values sum exactly to the billed saving.
 modeled estimated costs European designs provide	The comparison can price those assumptions now; US release, electrical ratings and complete-system certification remain purchase checks.
-modeled · table rates · cross-plan ranking analy	The bill-derived EV-TOU-5 engine instead prices the year at $4,901 without a battery and values the battery at $2,464/yr (data/battery_dispatch_policies.json).
+modeled · table rates · cross-plan ranking analy	The bill-derived EV-TOU-5 engine instead prices the year at $4,431 without a battery and values the battery at $2,406/yr (data/battery_dispatch_policies.json).
 modeled · table rates · cross-plan ranking analy	The bill-derived engine prices only EV-TOU-5: it checks that plan's battery value and ranks no plan.
 modeled · table rates · cross-plan ranking analy	The no-battery column matches data/plan_results.csv.
 not priced → 0.461	not priced → 0.461
@@ -11633,56 +11838,57 @@ balcony-solar	$0.00	$0.00
 balcony-solar	$0.00	$0.00
 balcony-solar	$1,000 assumed cost	$1,000
 balcony-solar	$1,000.00	$1,000.00
-balcony-solar	$1,016	$1,016
-balcony-solar	$1,017	$1,017
-balcony-solar	$1,017	$1,017
-balcony-solar	$1,017	$1,017
-balcony-solar	$1,017	$1,017
-balcony-solar	$1,017	$1,017
-balcony-solar	$1,017	$1,017
-balcony-solar	$1,023	$1,023
+balcony-solar	$1,006	$1,006
+balcony-solar	$1,026	$1,026
+balcony-solar	$1,026	$1,026
+balcony-solar	$1,026	$1,026
+balcony-solar	$1,026	$1,026
+balcony-solar	$1,026	$1,026
+balcony-solar	$1,026	$1,026
+balcony-solar	$1,032	$1,032
 balcony-solar	$1,033	$1,033
-balcony-solar	$1,057	$1,057
-balcony-solar	$1,057	$1,057
-balcony-solar	$1,057	$1,057
-balcony-solar	$1,057	$1,057
-balcony-solar	$1,057.02	$1,057.02
-balcony-solar	$1,057.02	$1,057.02
-balcony-solar	$1,059	$1,059
-balcony-solar	$1,070	$1,070
-balcony-solar	$1,070	$1,070
-balcony-solar	$1,159	$1,159
-balcony-solar	$1,164	$1,164
-balcony-solar	$1,256	$1,256
-balcony-solar	$1,305	$1,305
-balcony-solar	$1,305	$1,305
-balcony-solar	$1,313	$1,313
-balcony-solar	$1,313	$1,313
-balcony-solar	$1,335	$1,335
-balcony-solar	$1,335	$1,335
-balcony-solar	$1,340	$1,340
-balcony-solar	$1,340	$1,340
-balcony-solar	$1,341	$1,341
-balcony-solar	$1,357	$1,357
-balcony-solar	$1,357	$1,357
+balcony-solar	$1,035	$1,035
+balcony-solar	$1,055	$1,055
+balcony-solar	$1,055	$1,055
+balcony-solar	$1,055	$1,055
+balcony-solar	$1,055	$1,055
+balcony-solar	$1,055	$1,055
+balcony-solar	$1,055	$1,055
+balcony-solar	$1,055.12	$1,055.12
+balcony-solar	$1,055.12	$1,055.12
+balcony-solar	$1,151	$1,151
+balcony-solar	$1,168	$1,168
+balcony-solar	$1,235	$1,235
+balcony-solar	$1,311	$1,311
+balcony-solar	$1,311	$1,311
+balcony-solar	$1,323	$1,323
+balcony-solar	$1,323	$1,323
+balcony-solar	$1,330	$1,330
+balcony-solar	$1,330	$1,330
+balcony-solar	$1,336	$1,336
+balcony-solar	$1,336	$1,336
+balcony-solar	$1,337	$1,337
+balcony-solar	$1,352	$1,352
+balcony-solar	$1,352	$1,352
 balcony-solar	$1,399	$1,399
 balcony-solar	$1,399	$1,399
-balcony-solar	$1,437	$1,437
-balcony-solar	$1,437	$1,437
-balcony-solar	$1,455	$1,455
-balcony-solar	$1,455	$1,455
-balcony-solar	$1,460	$1,460
-balcony-solar	$1,461	$1,461
-balcony-solar	$1,467 to $1,547	$1,467 $1,547
-balcony-solar	$1,469	$1,469
-balcony-solar	$1,470 to $1,532	$1,470 $1,532
+balcony-solar	$1,436	$1,436
+balcony-solar	$1,436	$1,436
+balcony-solar	$1,438 to $1,512	$1,438 $1,512
+balcony-solar	$1,442 to $1,499	$1,442 $1,499
+balcony-solar	$1,453	$1,453
+balcony-solar	$1,453	$1,453
+balcony-solar	$1,458	$1,458
+balcony-solar	$1,459	$1,459
+balcony-solar	$1,467	$1,467
+balcony-solar	$1,490 to $1,563	$1,490 $1,563
+balcony-solar	$1,498 to $1,576	$1,498 $1,576
 balcony-solar	$1,500	$1,500
 balcony-solar	$1,500	$1,500
 balcony-solar	$1,500	$1,500
 balcony-solar	$1,500	$1,500
-balcony-solar	$1,520 to $1,598	$1,520 $1,598
-balcony-solar	$1,530 to $1,612	$1,530 $1,612
 balcony-solar	$1,536	$1,536
+balcony-solar	$1,591	$1,591
 balcony-solar	$1,594	$1,594
 balcony-solar	$1,594	$1,594
 balcony-solar	$1,594	$1,594
@@ -11697,24 +11903,23 @@ balcony-solar	$1,594	$1,594
 balcony-solar	$1,594	$1,594
 balcony-solar	$1,594	$1,594
 balcony-solar	$1,594	$1,594
-balcony-solar	$1,605	$1,605
-balcony-solar	$1,694	$1,694
-balcony-solar	$1,716	$1,716
-balcony-solar	$1,761	$1,761
-balcony-solar	$1,764	$1,764
-balcony-solar	$1,771 to $1,830	$1,771 $1,830
-balcony-solar	$1,776 to $1,815	$1,776 $1,815
-balcony-solar	$1,819	$1,819
-balcony-solar	$1,819	$1,819
-balcony-solar	$1,845	$1,845
-balcony-solar	$1,852	$1,852
-balcony-solar	$1,862 to $1,893	$1,862 $1,893
-balcony-solar	$1,869 to $1,907	$1,869 $1,907
-balcony-solar	$1,874	$1,874
-balcony-solar	$1,874	$1,874
-balcony-solar	$1,874	$1,874
-balcony-solar	$1,964	$1,964
-balcony-solar	$1,964.18	$1,964.18
+balcony-solar	$1,621	$1,621
+balcony-solar	$1,633	$1,633
+balcony-solar	$1,705	$1,705
+balcony-solar	$1,728 to $1,786	$1,728 $1,786
+balcony-solar	$1,729	$1,729
+balcony-solar	$1,736 to $1,773	$1,736 $1,773
+balcony-solar	$1,785	$1,785
+balcony-solar	$1,818 to $1,847	$1,818 $1,847
+balcony-solar	$1,824 to $1,860	$1,824 $1,860
+balcony-solar	$1,841	$1,841
+balcony-solar	$1,841	$1,841
+balcony-solar	$1,841	$1,841
+balcony-solar	$1,846	$1,846
+balcony-solar	$1,846	$1,846
+balcony-solar	$1,870	$1,870
+balcony-solar	$1,929.66	$1,929.66
+balcony-solar	$1,930	$1,930
 balcony-solar	$1.41	$1.41
 balcony-solar	$1.44	$1.44
 balcony-solar	$10,142	$10,142
@@ -11725,205 +11930,203 @@ balcony-solar	$100	$100
 balcony-solar	$100	$100
 balcony-solar	$100	$100
 balcony-solar	$100	$100
-balcony-solar	$103	$103
+balcony-solar	$106.45	$106.45
+balcony-solar	$106.45	$106.45
+balcony-solar	$107	$107
 balcony-solar	$107.79	$107.79
 balcony-solar	$107.79	$107.79
-balcony-solar	$108.86	$108.86
-balcony-solar	$108.86	$108.86
-balcony-solar	$109.28	$109.28
-balcony-solar	$109.28	$109.28
+balcony-solar	$109.41	$109.41
+balcony-solar	$109.41	$109.41
+balcony-solar	$110.54	$110.54
 balcony-solar	$110.67	$110.67
-balcony-solar	$113 to $121	$113 $121
-balcony-solar	$116.86	$116.86
-balcony-solar	$116.86	$116.86
+balcony-solar	$111.59	$111.59
+balcony-solar	$111.59	$111.59
+balcony-solar	$117.33	$117.33
+balcony-solar	$117.33	$117.33
 balcony-solar	$118.09	$118.09
-balcony-solar	$118.35	$118.35
-balcony-solar	$120	$120
-balcony-solar	$120	$120
-balcony-solar	$120	$120
-balcony-solar	$120	$120
-balcony-solar	$120.66	$120.66
+balcony-solar	$119 to $127	$119 $127
 balcony-solar	$120.67	$120.67
-balcony-solar	$121 to $158	$121 $158
-balcony-solar	$124	$124
-balcony-solar	$124	$124
-balcony-solar	$124 to $152	$124 $152
+balcony-solar	$122	$122
+balcony-solar	$122	$122
+balcony-solar	$122	$122
+balcony-solar	$122	$122
+balcony-solar	$125	$125
+balcony-solar	$125	$125
 balcony-solar	$125.58	$125.58
-balcony-solar	$126.82	$126.82
-balcony-solar	$127.91	$127.91
-balcony-solar	$129	$129
-balcony-solar	$13 to $44	$13 $44
-balcony-solar	$13.70	$13.70
+balcony-solar	$128.86	$128.86
+balcony-solar	$129 to $165	$129 $165
 balcony-solar	$131	$131
-balcony-solar	$132	$132
+balcony-solar	$131 to $157	$131 $157
 balcony-solar	$132.63	$132.63
+balcony-solar	$133.41	$133.41
+balcony-solar	$134	$134
 balcony-solar	$136.04	$136.04
-balcony-solar	$141.33	$141.33
+balcony-solar	$14 to $44	$14 $44
 balcony-solar	$141.96	$141.96
 balcony-solar	$142.43	$142.43
-balcony-solar	$144.33	$144.33
 balcony-solar	$144.38	$144.38
+balcony-solar	$15.17	$15.17
 balcony-solar	$154.98	$154.98
 balcony-solar	$156.21	$156.21
-balcony-solar	$157 to $184	$157 $184
-balcony-solar	$16.42	$16.42
-balcony-solar	$166 to $226	$166 $226
+balcony-solar	$163 to $190	$163 $190
 balcony-solar	$166.04	$166.04
-balcony-solar	$177 to $255	$177 $255
+balcony-solar	$175	$175
+balcony-solar	$175	$175
+balcony-solar	$175 to $232	$175 $232
+balcony-solar	$176 to $248	$176 $248
 balcony-solar	$179.66	$179.66
-balcony-solar	$182.68	$182.68
-balcony-solar	$184 to $267	$184 $267
-balcony-solar	$184.80	$184.80
-balcony-solar	$2,012	$2,012
-balcony-solar	$2,023	$2,023
-balcony-solar	$2,271	$2,271
-balcony-solar	$2,271 to $2,354	$2,271 $2,354
-balcony-solar	$2,271.36	$2,271.36
-balcony-solar	$2,277	$2,277
-balcony-solar	$2,277	$2,277
+balcony-solar	$182.45	$182.45
+balcony-solar	$182.54	$182.54
+balcony-solar	$183 to $261	$183 $261
+balcony-solar	$186.04	$186.04
+balcony-solar	$2,009	$2,009
+balcony-solar	$2,015	$2,015
+balcony-solar	$2,241	$2,241
+balcony-solar	$2,241 to $2,319	$2,241 $2,319
+balcony-solar	$2,241.18	$2,241.18
+balcony-solar	$2,309	$2,309
+balcony-solar	$2,309	$2,309
 balcony-solar	$2,313.48	$2,313.48
 balcony-solar	$2,313.48	$2,313.48
-balcony-solar	$2,353 to $2,433	$2,353 $2,433
-balcony-solar	$2,436	$2,436
-balcony-solar	$2,454	$2,454
-balcony-solar	$2,454	$2,454
+balcony-solar	$2,320	$2,320
+balcony-solar	$2,322 to $2,397	$2,322 $2,397
+balcony-solar	$2,392	$2,392
+balcony-solar	$2,392	$2,392
+balcony-solar	$2,500 / 19.4 yr	$2,500 19.4yr
 balcony-solar	$2,500 / 2.4 yr	$2,500 2.4yr
-balcony-solar	$2,500 / 20.7 yr	$2,500 20.7yr
 balcony-solar	$2,500 / 3.4 yr	$2,500 3.4yr
 balcony-solar	$2,500 / 4.1 yr	$2,500 4.1yr
 balcony-solar	$2,500 / 5.8 yr	$2,500 5.8yr
-balcony-solar	$2,500 / 8.1 yr	$2,500 8.1yr
+balcony-solar	$2,500 / 8.0 yr	$2,500 8.0yr
 balcony-solar	$2,500 assumed cost	$2,500
 balcony-solar	$2,500.00	$2,500.00
-balcony-solar	$2,577 to $2,655	$2,577 $2,655
-balcony-solar	$2,603	$2,603
-balcony-solar	$2,603	$2,603
-balcony-solar	$2,611 to $2,649	$2,611 $2,649
-balcony-solar	$2,657 to $2,716	$2,657 $2,716
+balcony-solar	$2,545 to $2,618	$2,545 $2,618
+balcony-solar	$2,567 to $2,603	$2,567 $2,603
+balcony-solar	$2,613 to $2,671	$2,613 $2,671
+balcony-solar	$2,616	$2,616
+balcony-solar	$2,616	$2,616
+balcony-solar	$2,649	$2,649
+balcony-solar	$2,776	$2,776
+balcony-solar	$2,794 to $2,851	$2,794 $2,851
 balcony-solar	$2,799	$2,799
-balcony-solar	$2,801	$2,801
-balcony-solar	$2,827 to $2,889	$2,827 $2,889
-balcony-solar	$2,893	$2,893
-balcony-solar	$2,919 to $2,950	$2,919 $2,950
-balcony-solar	$2,977	$2,977
-balcony-solar	$2.29	$2.29
-balcony-solar	$2.29	$2.29
-balcony-solar	$20 to $58	$20 $58
-balcony-solar	$20 to $58	$20 $58
-balcony-solar	$20.25	$20.25
-balcony-solar	$20.25	$20.25
+balcony-solar	$2,861	$2,861
+balcony-solar	$2,873 to $2,903	$2,873 $2,903
+balcony-solar	$2.45	$2.45
+balcony-solar	$2.45	$2.45
+balcony-solar	$20 to $57	$20 $57
+balcony-solar	$20.56	$20.56
+balcony-solar	$205 to $261	$205 $261
 balcony-solar	$207	$207
-balcony-solar	$208 to $270	$208 $270
-balcony-solar	$211	$211
-balcony-solar	$211	$211
+balcony-solar	$21.55	$21.55
 balcony-solar	$211.66	$211.66
-balcony-solar	$215.81	$215.81
-balcony-solar	$216 to $296	$216 $296
-balcony-solar	$22.21	$22.21
-balcony-solar	$231	$231
-balcony-solar	$232.67	$232.67
-balcony-solar	$233.87	$233.87
-balcony-solar	$234.04	$234.04
-balcony-solar	$25.68	$25.68
+balcony-solar	$214 to $288	$214 $288
+balcony-solar	$217.37	$217.37
+balcony-solar	$217.89	$217.89
+balcony-solar	$218.58	$218.58
+balcony-solar	$22 to $57	$22 $57
+balcony-solar	$222.68	$222.68
+balcony-solar	$23.98	$23.98
+balcony-solar	$230	$230
+balcony-solar	$230.89	$230.89
+balcony-solar	$25.76	$25.76
+balcony-solar	$254	$254
 balcony-solar	$255	$255
 balcony-solar	$255	$255
-balcony-solar	$255	$255
-balcony-solar	$257.40	$257.40
-balcony-solar	$266.85	$266.85
-balcony-solar	$27 to $87	$27 $87
-balcony-solar	$273	$273
-balcony-solar	$280.20	$280.20
-balcony-solar	$283.20	$283.20
+balcony-solar	$261.86	$261.86
+balcony-solar	$263.83	$263.83
+balcony-solar	$265.64	$265.64
+balcony-solar	$271	$271
+balcony-solar	$276.16	$276.16
+balcony-solar	$28 to $86	$28 $86
+balcony-solar	$282	$282
+balcony-solar	$282	$282
+balcony-solar	$291	$291
 balcony-solar	$292	$292
-balcony-solar	$295	$295
-balcony-solar	$3,079	$3,079
+balcony-solar	$3,087 to $3,124	$3,087 $3,124
 balcony-solar	$3,092.63	$3,092.63
 balcony-solar	$3,092.63	$3,092.63
-balcony-solar	$3,133 to $3,172	$3,133 $3,172
-balcony-solar	$3,150	$3,150
-balcony-solar	$3,150	$3,150
-balcony-solar	$3,174	$3,174
-balcony-solar	$3,174	$3,174
-balcony-solar	$3,232	$3,232
+balcony-solar	$3,116	$3,116
+balcony-solar	$3,157	$3,157
+balcony-solar	$3,157	$3,157
+balcony-solar	$3,222	$3,222
+balcony-solar	$3,222	$3,222
+balcony-solar	$3,263	$3,263
 balcony-solar	$3,397.97	$3,397.97
 balcony-solar	$3,397.97	$3,397.97
-balcony-solar	$3,512	$3,512
-balcony-solar	$3,736	$3,736
-balcony-solar	$3,736	$3,736
+balcony-solar	$3,517	$3,517
+balcony-solar	$3,620	$3,620
+balcony-solar	$3,620	$3,620
+balcony-solar	$3,757	$3,757
 balcony-solar	$3,907	$3,907
 balcony-solar	$3,907	$3,907
-balcony-solar	$3.86	$3.86
-balcony-solar	$307 to $390	$307 $390
-balcony-solar	$307.18	$307.18
-balcony-solar	$309	$309
-balcony-solar	$32.03	$32.03
-balcony-solar	$32.03	$32.03
-balcony-solar	$339.41	$339.41
-balcony-solar	$345.59	$345.59
-balcony-solar	$348	$348
-balcony-solar	$348	$348
-balcony-solar	$354	$354
-balcony-solar	$37.71	$37.71
+balcony-solar	$3.79	$3.79
+balcony-solar	$30.44	$30.44
+balcony-solar	$306	$306
+balcony-solar	$311.52	$311.52
+balcony-solar	$312 to $389	$312 $389
+balcony-solar	$336.27	$336.27
+balcony-solar	$349.41	$349.41
+balcony-solar	$353	$353
+balcony-solar	$36.97	$36.97
+balcony-solar	$36.97	$36.97
 balcony-solar	$37.80	$37.80
+balcony-solar	$374	$374
 balcony-solar	$374.35	$374.35
 balcony-solar	$374.35	$374.35
 balcony-solar	$374.35	$374.35
-balcony-solar	$378	$378
 balcony-solar	$38.84	$38.84
-balcony-solar	$388	$388
-balcony-solar	$389 to $469	$389 $469
-balcony-solar	$39.30	$39.30
-balcony-solar	$392.88	$392.88
-balcony-solar	$399 to $402	$399 $402
-balcony-solar	$4,002	$4,002
+balcony-solar	$390	$390
+balcony-solar	$390.92	$390.92
+balcony-solar	$393 to $467	$393 $467
 balcony-solar	$4,199	$4,199
 balcony-solar	$4,274.03	$4,274.03
 balcony-solar	$4,274.03	$4,274.03
 balcony-solar	$4,274.03	$4,274.03
-balcony-solar	$4,490	$4,490
-balcony-solar	$4,490	$4,490
+balcony-solar	$4,482	$4,482
+balcony-solar	$4,482	$4,482
 balcony-solar	$4,528.93	$4,528.93
 balcony-solar	$4,529	$4,529
 balcony-solar	$4,529	$4,529
-balcony-solar	$4,543	$4,543
-balcony-solar	$4,543	$4,543
+balcony-solar	$4,565	$4,565
+balcony-solar	$4,565	$4,565
 balcony-solar	$4,687	$4,687
 balcony-solar	$4,687	$4,687
+balcony-solar	$4,889	$4,889
 balcony-solar	$4,992	$4,992
 balcony-solar	$4,992	$4,992
-balcony-solar	$4.05	$4.05
-balcony-solar	$4.05	$4.05
 balcony-solar	$4.06	$4.06
+balcony-solar	$4.20	$4.20
+balcony-solar	$4.20	$4.20
+balcony-solar	$404 to $405	$404 $405
 balcony-solar	$41.33	$41.33
-balcony-solar	$419 to $423	$419 $423
-balcony-solar	$428	$428
-balcony-solar	$428 to $460	$428 $460
-balcony-solar	$428.22	$428.22
+balcony-solar	$423 to $426	$423 $426
 balcony-solar	$43.70	$43.70
-balcony-solar	$437	$437
-balcony-solar	$45.30	$45.30
-balcony-solar	$45.30	$45.30
+balcony-solar	$434.58	$434.58
+balcony-solar	$435 to $464	$435 $464
 balcony-solar	$45.42	$45.42
 balcony-solar	$45.42	$45.42
 balcony-solar	$45.83	$45.83
+balcony-solar	$456	$456
+balcony-solar	$456	$456
 balcony-solar	$47.11	$47.11
 balcony-solar	$474	$474
-balcony-solar	$477.04	$477.04
-balcony-solar	$494	$494
-balcony-solar	$494	$494
+balcony-solar	$479.65	$479.65
+balcony-solar	$48.18	$48.18
+balcony-solar	$48.18	$48.18
+balcony-solar	$481	$481
+balcony-solar	$481	$481
 balcony-solar	$5,000 assumed cost	$5,000
 balcony-solar	$5,000.00	$5,000.00
 balcony-solar	$5,064	$5,064
 balcony-solar	$5,077.00	$5,077.00
-balcony-solar	$5,134	$5,134
 balcony-solar	$5,451.35	$5,451.35
-balcony-solar	$5,498	$5,498
-balcony-solar	$5,498	$5,498
 balcony-solar	$5,499	$5,499
+balcony-solar	$5,509	$5,509
+balcony-solar	$5,509	$5,509
+balcony-solar	$5,649	$5,649
+balcony-solar	$5,649	$5,649
 balcony-solar	$5,868	$5,868
 balcony-solar	$5,868	$5,868
-balcony-solar	$5,893	$5,893
-balcony-solar	$5,893	$5,893
 balcony-solar	$5.50	$5.50
 balcony-solar	$5.64	$5.64
 balcony-solar	$50	$50
@@ -11938,25 +12141,26 @@ balcony-solar	$500	$500
 balcony-solar	$500	$500
 balcony-solar	$500	$500
 balcony-solar	$500	$500
-balcony-solar	$502	$502
-balcony-solar	$51.09	$51.09
-balcony-solar	$51.09	$51.09
-balcony-solar	$513	$513
-balcony-solar	$513	$513
-balcony-solar	$52.12	$52.12
+balcony-solar	$500	$500
+balcony-solar	$503	$503
 balcony-solar	$52.40	$52.40
 balcony-solar	$52.40	$52.40
 balcony-solar	$52.93	$52.93
 balcony-solar	$52.93	$52.93
-balcony-solar	$522	$522
 balcony-solar	$54.14	$54.14
-balcony-solar	$550.49	$550.49
-balcony-solar	$555	$555
-balcony-solar	$562	$562
-balcony-solar	$57.26	$57.26
-balcony-solar	$57.26	$57.26
+balcony-solar	$546	$546
+balcony-solar	$547	$547
+balcony-solar	$547	$547
+balcony-solar	$547.60	$547.60
+balcony-solar	$553	$553
+balcony-solar	$56.48	$56.48
+balcony-solar	$56.64	$56.64
 balcony-solar	$57.48	$57.48
 balcony-solar	$57.48	$57.48
+balcony-solar	$597.76	$597.76
+balcony-solar	$598	$598
+balcony-solar	$598	$598
+balcony-solar	$598	$598
 balcony-solar	$6,199	$6,199
 balcony-solar	$6,199.00	$6,199.00
 balcony-solar	$6,221	$6,221
@@ -11964,56 +12168,56 @@ balcony-solar	$6,233	$6,233
 balcony-solar	$6,573.35	$6,573.35
 balcony-solar	$6,691	$6,691
 balcony-solar	$6,793	$6,793
+balcony-solar	$6.22	$6.22
 balcony-solar	$60.55	$60.55
 balcony-solar	$60.55	$60.55
-balcony-solar	$60.55	$60.55
-balcony-solar	$60.62	$60.62
-balcony-solar	$600 to $607	$600 $607
-balcony-solar	$601	$601
-balcony-solar	$601	$601
-balcony-solar	$601	$601
-balcony-solar	$601.20	$601.20
-balcony-solar	$612.81	$612.81
-balcony-solar	$613 to $691	$613 $691
+balcony-solar	$606 to $611	$606 $611
+balcony-solar	$615.75	$615.75
+balcony-solar	$616 to $688	$616 $688
 balcony-solar	$62.21	$62.21
 balcony-solar	$62.21	$62.21
-balcony-solar	$62.50	$62.50
-balcony-solar	$631 to $640	$631 $640
-balcony-solar	$64.06	$64.06
-balcony-solar	$642 to $681	$642 $681
+balcony-solar	$62.41	$62.41
+balcony-solar	$63.82	$63.82
+balcony-solar	$635 to $644	$635 $644
+balcony-solar	$64.24	$64.24
+balcony-solar	$649 to $686	$649 $686
+balcony-solar	$65	$65
 balcony-solar	$65.61	$65.61
 balcony-solar	$65.61	$65.61
+balcony-solar	$69.63	$69.63
 balcony-solar	$7,045	$7,045
 balcony-solar	$7,045	$7,045
 balcony-solar	$7,233	$7,233
 balcony-solar	$7,420	$7,420
+balcony-solar	$7,448	$7,448
 balcony-solar	$7,500 assumed cost	$7,500
 balcony-solar	$7,500.00	$7,500.00
-balcony-solar	$7,692	$7,692
 balcony-solar	$7,779	$7,779
-balcony-solar	$7,836	$7,836
-balcony-solar	$7,836	$7,836
+balcony-solar	$7,822	$7,822
+balcony-solar	$7,822	$7,822
 balcony-solar	$7,999	$7,999
 balcony-solar	$7,999.00	$7,999.00
 balcony-solar	$7.05	$7.05
-balcony-solar	$7.28	$7.28
-balcony-solar	$7.28	$7.28
+balcony-solar	$7.17	$7.17
+balcony-solar	$7.17	$7.17
+balcony-solar	$7.31	$7.31
+balcony-solar	$7.31	$7.31
 balcony-solar	$70.96	$70.96
 balcony-solar	$70.96	$70.96
-balcony-solar	$709	$709
-balcony-solar	$72.30	$72.30
-balcony-solar	$72.46	$72.46
-balcony-solar	$741.66	$741.66
-balcony-solar	$741.66	$741.66
-balcony-solar	$742	$742
-balcony-solar	$742	$742
-balcony-solar	$742	$742
-balcony-solar	$742	$742
-balcony-solar	$746	$746
-balcony-solar	$762	$762
-balcony-solar	$787	$787
-balcony-solar	$79.85	$79.85
-balcony-solar	$79.85	$79.85
+balcony-solar	$700	$700
+balcony-solar	$72.47	$72.47
+balcony-solar	$72.47	$72.47
+balcony-solar	$743	$743
+balcony-solar	$743	$743
+balcony-solar	$743	$743
+balcony-solar	$743	$743
+balcony-solar	$743.19	$743.19
+balcony-solar	$743.19	$743.19
+balcony-solar	$768	$768
+balcony-solar	$79.87	$79.87
+balcony-solar	$79.87	$79.87
+balcony-solar	$796	$796
+balcony-solar	$796	$796
 balcony-solar	$8,005	$8,005
 balcony-solar	$8,167	$8,167
 balcony-solar	$8,167	$8,167
@@ -12021,66 +12225,67 @@ balcony-solar	$8,355	$8,355
 balcony-solar	$8,373.35	$8,373.35
 balcony-solar	$8,390	$8,390
 balcony-solar	$8,542	$8,542
-balcony-solar	$80.09	$80.09
-balcony-solar	$80.09	$80.09
-balcony-solar	$81.07	$81.07
-balcony-solar	$81.07	$81.07
-balcony-solar	$84	$84
-balcony-solar	$84	$84
-balcony-solar	$84	$84
-balcony-solar	$84	$84
-balcony-solar	$84	$84
-balcony-solar	$84	$84
+balcony-solar	$82.04	$82.04
+balcony-solar	$82.04	$82.04
 balcony-solar	$84.10	$84.10
 balcony-solar	$84.10	$84.10
-balcony-solar	$84.41	$84.41
-balcony-solar	$84.41	$84.41
+balcony-solar	$84.98	$84.98
+balcony-solar	$84.98	$84.98
 balcony-solar	$85.01	$85.01
 balcony-solar	$85.01	$85.01
-balcony-solar	$863 to $924	$863 $924
+balcony-solar	$865 to $921	$865 $921
+balcony-solar	$87	$87
+balcony-solar	$87	$87
+balcony-solar	$87	$87
+balcony-solar	$87	$87
+balcony-solar	$87	$87
+balcony-solar	$87	$87
 balcony-solar	$87.38	$87.38
 balcony-solar	$87.38	$87.38
 balcony-solar	$880	$880
-balcony-solar	$886	$886
-balcony-solar	$886	$886
-balcony-solar	$894	$894
-balcony-solar	$894	$894
-balcony-solar	$898	$898
+balcony-solar	$885	$885
+balcony-solar	$885	$885
+balcony-solar	$897	$897
 balcony-solar	$9,058	$9,058
 balcony-solar	$9,967	$9,967
 balcony-solar	$9,967	$9,967
-balcony-solar	$90	$90
-balcony-solar	$905	$905
-balcony-solar	$911	$911
-balcony-solar	$92	$92
-balcony-solar	$92 to $100	$92 $100
-balcony-solar	$932	$932
-balcony-solar	$932	$932
-balcony-solar	$932	$932
-balcony-solar	$932	$932
-balcony-solar	$932	$932
-balcony-solar	$932	$932
-balcony-solar	$932	$932
-balcony-solar	$983	$983
-balcony-solar	$990	$990
-balcony-solar	-$1,398	$1,398
-balcony-solar	-$146	$146
-balcony-solar	-$222	$222
-balcony-solar	-$255	$255
-balcony-solar	-$265	$265
-balcony-solar	-$3,038	$3,038
-balcony-solar	-$314	$314
-balcony-solar	-$314	$314
-balcony-solar	-$38	$38
-balcony-solar	-$38	$38
-balcony-solar	-$4.09	$4.09
-balcony-solar	-$471	$471
-balcony-solar	-$531	$531
-balcony-solar	-$6	$6
-balcony-solar	-$7.83	$7.83
-balcony-solar	-$747	$747
-balcony-solar	-$85	$85
-balcony-solar	-$952	$952
+balcony-solar	$9.51	$9.51
+balcony-solar	$9.51	$9.51
+balcony-solar	$903	$903
+balcony-solar	$93	$93
+balcony-solar	$939	$939
+balcony-solar	$939	$939
+balcony-solar	$939	$939
+balcony-solar	$939	$939
+balcony-solar	$939	$939
+balcony-solar	$939	$939
+balcony-solar	$939	$939
+balcony-solar	$953	$953
+balcony-solar	$955	$955
+balcony-solar	$955	$955
+balcony-solar	$96	$96
+balcony-solar	$96.78	$96.78
+balcony-solar	$977	$977
+balcony-solar	$98 to $105	$98 $105
+balcony-solar	$999	$999
+balcony-solar	-$1,018	$1,018
+balcony-solar	-$1,377	$1,377
+balcony-solar	-$151	$151
+balcony-solar	-$157	$157
+balcony-solar	-$179	$179
+balcony-solar	-$179	$179
+balcony-solar	-$258	$258
+balcony-solar	-$278	$278
+balcony-solar	-$3,179	$3,179
+balcony-solar	-$322	$322
+balcony-solar	-$322	$322
+balcony-solar	-$395	$395
+balcony-solar	-$4.44	$4.44
+balcony-solar	-$41	$41
+balcony-solar	-$538	$538
+balcony-solar	-$6.79	$6.79
+balcony-solar	-$611	$611
+balcony-solar	-$755	$755
 balcony-solar	0.8 kW	0.8kW
 balcony-solar	0.8 kW	0.8kW
 balcony-solar	0.8 kW	0.8kW
@@ -12106,33 +12311,33 @@ balcony-solar	1.8 kW DC	1.8kW
 balcony-solar	1.92 kWh; 0.36/1.05 kW	1.92kWh 1.05kW
 balcony-solar	1.92 kWh; 0.8/1.05 kW	1.92kWh 1.05kW
 balcony-solar	1.92 to 3.84 kWh	1.92kWh 3.84kWh
-balcony-solar	1.98 yr	1.98yr
+balcony-solar	1.95 yr	1.95yr
 balcony-solar	10 yr unit	10yr
 balcony-solar	10 yr unit	10yr
+balcony-solar	10.09 yr	10.09yr
 balcony-solar	10.1 yr	10.1yr
-balcony-solar	10.11 yr	10.11yr
-balcony-solar	10.6 yr	10.6yr
+balcony-solar	10.5 yr	10.5yr
+balcony-solar	11.4 yr	11.4yr
 balcony-solar	11.5 yr	11.5yr
 balcony-solar	11.52 kWh	11.52kWh
 balcony-solar	11.52 kWh	11.52kWh
-balcony-solar	11.7 yr	11.7yr
-balcony-solar	12.0 yr	12.0yr
-balcony-solar	12.18 yr	12.18yr
+balcony-solar	11.9 yr	11.9yr
+balcony-solar	11.93 yr	11.93yr
 balcony-solar	12.2 yr	12.2yr
 balcony-solar	12.288 kWh	12.288kWh
 balcony-solar	12.288 kWh	12.288kWh
 balcony-solar	12.288 kWh; 12/1.8 kW	12.288kWh 1.8kW
 balcony-solar	12.288 kWh; 12/1.8 kW	12.288kWh 1.8kW
 balcony-solar	12.288 kWh; 7.2/1.8 kW	12.288kWh 1.8kW
+balcony-solar	12.74 yr	12.74yr
+balcony-solar	12.74 yr	12.74yr
 balcony-solar	12.8 kWh	12.8kWh
 balcony-solar	12.8 kWh	12.8kWh
-balcony-solar	12.86 yr	12.86yr
-balcony-solar	12.86 yr	12.86yr
 balcony-solar	13.0048 kWh	13.0048kWh
-balcony-solar	13.25 yr	13.25yr
-balcony-solar	13.25 yr	13.25yr
-balcony-solar	13.30 yr	13.30yr
-balcony-solar	13.31 yr	13.31yr
+balcony-solar	13.03 yr	13.03yr
+balcony-solar	13.03 yr	13.03yr
+balcony-solar	13.09 yr	13.09yr
+balcony-solar	13.09 yr	13.09yr
 balcony-solar	13.5 kWh generic home storage	13.5kWh
 balcony-solar	13.5 kWh home storage	13.5kWh
 balcony-solar	13.5 kWh home storage	13.5kWh
@@ -12153,34 +12358,34 @@ balcony-solar	13.5 kWh home storage; Panels + portable battery	13.5kWh
 balcony-solar	13.5 kWh home storage; Panels only	13.5kWh
 balcony-solar	13.5 kWh home storage; Panels only	13.5kWh
 balcony-solar	15.8 yr	15.8yr
-balcony-solar	16.3 yr	16.3yr
-balcony-solar	17.2 yr	17.2yr
-balcony-solar	17.24 yr	17.24yr
-balcony-solar	17.5 yr	17.5yr
-balcony-solar	18.1 yr	18.1yr
-balcony-solar	18.88 yr	18.88yr
-balcony-solar	18.88 yr	18.88yr
-balcony-solar	18.88 yr	18.88yr
-balcony-solar	18.88 yr	18.88yr
-balcony-solar	18.88 yr	18.88yr
-balcony-solar	18.88 yr	18.88yr
+balcony-solar	16.1 yr	16.1yr
+balcony-solar	16.68 yr	16.68yr
+balcony-solar	17.0 yr	17.0yr
+balcony-solar	17.3 yr	17.3yr
+balcony-solar	17.71 kW	17.71kW
+balcony-solar	17.71 kW	17.71kW
+balcony-solar	17.71 kW	17.71kW
+balcony-solar	17.8 yr	17.8yr
+balcony-solar	18.41 yr	18.41yr
+balcony-solar	18.41 yr	18.41yr
+balcony-solar	18.41 yr	18.41yr
+balcony-solar	18.41 yr	18.41yr
+balcony-solar	18.41 yr	18.41yr
+balcony-solar	18.41 yr	18.41yr
+balcony-solar	19.4 yr	19.4yr
+balcony-solar	19.4 yr	19.4yr
 balcony-solar	2.1 yr	2.1yr
 balcony-solar	2.3 yr	2.3yr
 balcony-solar	2.3 yr	2.3yr
 balcony-solar	2.37 yr	2.37yr
 balcony-solar	2.4 yr	2.4yr
 balcony-solar	2.4 yr	2.4yr
-balcony-solar	2.82 yr	2.82yr
-balcony-solar	20.17 kW	20.17kW
-balcony-solar	20.17 kW	20.17kW
-balcony-solar	20.17 kW	20.17kW
-balcony-solar	20.3 yr	20.3yr
-balcony-solar	20.7 yr	20.7yr
-balcony-solar	22.83 kW	22.83kW
-balcony-solar	24.04 kW	24.04kW
-balcony-solar	24.3 yr	24.3yr
-balcony-solar	24.4 yr	24.4yr
-balcony-solar	24.8 yr	24.8yr
+balcony-solar	2.75 yr	2.75yr
+balcony-solar	21.47 kW	21.47kW
+balcony-solar	22.68 kW	22.68kW
+balcony-solar	23.3 yr	23.3yr
+balcony-solar	23.3 yr	23.3yr
+balcony-solar	24.1 yr	24.1yr
 balcony-solar	27 kWh generic home storage	27kWh
 balcony-solar	27 kWh home storage	27kWh
 balcony-solar	27 kWh home storage	27kWh
@@ -12198,94 +12403,94 @@ balcony-solar	27 kWh home storage; Panels + portable battery	27kWh
 balcony-solar	27 kWh home storage; Panels + portable battery	27kWh
 balcony-solar	27 kWh home storage; Panels only	27kWh
 balcony-solar	27 kWh home storage; Panels only	27kWh
-balcony-solar	3.08 yr	3.08yr
-balcony-solar	3.08 yr	3.08yr
+balcony-solar	3.09 yr	3.09yr
+balcony-solar	3.09 yr	3.09yr
+balcony-solar	3.2 yr	3.2yr
 balcony-solar	3.26 yr	3.26yr
 balcony-solar	3.26 yr	3.26yr
-balcony-solar	3.3 yr	3.3yr
+balcony-solar	3.34 yr	3.34yr
+balcony-solar	3.34 yr	3.34yr
 balcony-solar	3.36 yr	3.36yr
-balcony-solar	3.36 yr	3.36yr
-balcony-solar	3.37 yr	3.37yr
 balcony-solar	3.4 yr	3.4yr
-balcony-solar	3.47 yr	3.47yr
-balcony-solar	3.47 yr	3.47yr
+balcony-solar	3.48 yr	3.48yr
+balcony-solar	3.48 yr	3.48yr
 balcony-solar	3.84 to 5.76 kWh	3.84kWh 5.76kWh
-balcony-solar	3.95 yr	3.95yr
+balcony-solar	3.91 yr	3.91yr
+balcony-solar	38.8 yr	38.8yr
+balcony-solar	38.9 yr	38.9yr
 balcony-solar	4.02 yr	4.02yr
 balcony-solar	4.02 yr	4.02yr
 balcony-solar	4.096 kWh; 4/1.8 kW	4.096kWh 1.8kW
 balcony-solar	4.1 yr	4.1yr
 balcony-solar	4.34 yr	4.34yr
-balcony-solar	4.35 yr	4.35yr
-balcony-solar	4.43 yr	4.43yr
-balcony-solar	4.61 yr	4.61yr
+balcony-solar	4.34 yr	4.34yr
+balcony-solar	4.39 yr	4.39yr
+balcony-solar	4.57 yr	4.57yr
 balcony-solar	4.63 yr	4.63yr
 balcony-solar	4.66 yr	4.66yr
 balcony-solar	4.7 yr	4.7yr
-balcony-solar	4.73 yr	4.73yr
-balcony-solar	4.82 yr	4.82yr
-balcony-solar	4.82 yr	4.82yr
-balcony-solar	4.91 yr	4.91yr
-balcony-solar	4.95 yr	4.95yr
-balcony-solar	40.7 yr	40.7yr
-balcony-solar	41.4 yr	41.4yr
-balcony-solar	48.6 yr	48.6yr
-balcony-solar	49.7 yr	49.7yr
+balcony-solar	4.74 yr	4.74yr
+balcony-solar	4.83 yr	4.83yr
+balcony-solar	4.83 yr	4.83yr
+balcony-solar	4.87 yr	4.87yr
+balcony-solar	4.96 yr	4.96yr
+balcony-solar	46.6 yr	46.6yr
+balcony-solar	46.6 yr	46.6yr
 balcony-solar	5 yr inverter/batteries	5yr
 balcony-solar	5 yr inverter/batteries	5yr
 balcony-solar	5 yr inverter/batteries	5yr
 balcony-solar	5 yr inverter/batteries	5yr
 balcony-solar	5 yr inverter/batteries	5yr
 balcony-solar	5 yr inverter/batteries	5yr
-balcony-solar	5.08 yr	5.08yr
+balcony-solar	5.09 yr	5.09yr
 balcony-solar	5.3 yr	5.3yr
-balcony-solar	5.35 yr	5.35yr
-balcony-solar	5.41 yr	5.41yr
-balcony-solar	5.48 yr	5.48yr
-balcony-solar	5.61 yr	5.61yr
-balcony-solar	5.61 yr	5.61yr
+balcony-solar	5.33 yr	5.33yr
+balcony-solar	5.42 yr	5.42yr
+balcony-solar	5.49 yr	5.49yr
+balcony-solar	5.62 yr	5.62yr
+balcony-solar	5.62 yr	5.62yr
 balcony-solar	5.7 yr	5.7yr
-balcony-solar	5.74 yr	5.74yr
+balcony-solar	5.72 yr	5.72yr
+balcony-solar	5.75 yr	5.75yr
 balcony-solar	5.76 to 7.68 kWh	5.76kWh 7.68kWh
-balcony-solar	5.77 yr	5.77yr
 balcony-solar	5.8 yr	5.8yr
 balcony-solar	5.84 yr	5.84yr
-balcony-solar	5.87 yr	5.87yr
-balcony-solar	6.0 yr	6.0yr
+balcony-solar	5.88 yr	5.88yr
+balcony-solar	5.9 yr	5.9yr
+balcony-solar	58.2 yr	58.2yr
+balcony-solar	58.3 yr	58.3yr
 balcony-solar	6.144 kWh; 7.2/1.8 kW	6.144kWh 1.8kW
 balcony-solar	6.144 kWh; 7.2/1.8 kW	6.144kWh 1.8kW
 balcony-solar	6.17 yr	6.17yr
 balcony-solar	6.7 yr	6.7yr
-balcony-solar	6.74 yr	6.74yr
-balcony-solar	6.85 yr	6.85yr
-balcony-solar	6.85 yr	6.85yr
-balcony-solar	6.93 yr	6.93yr
-balcony-solar	6.95 yr	6.95yr
-balcony-solar	6.98 yr	6.98yr
-balcony-solar	61.0 yr	61.0yr
-balcony-solar	62.2 yr	62.2yr
+balcony-solar	6.73 yr	6.73yr
+balcony-solar	6.86 yr	6.86yr
+balcony-solar	6.86 yr	6.86yr
+balcony-solar	6.87 yr	6.87yr
+balcony-solar	6.96 yr	6.96yr
+balcony-solar	6.99 yr	6.99yr
+balcony-solar	69.9 yr	69.9yr
+balcony-solar	69.9 yr	69.9yr
 balcony-solar	7.1 yr	7.1yr
-balcony-solar	7.10 yr	7.10yr
 balcony-solar	7.11 yr	7.11yr
+balcony-solar	7.12 yr	7.12yr
 balcony-solar	7.68 kWh	7.68kWh
 balcony-solar	7.68 to 11.52 kWh	7.68kWh 11.52kWh
-balcony-solar	72.9 yr	72.9yr
-balcony-solar	74.5 yr	74.5yr
-balcony-solar	8.03 yr	8.03yr
+balcony-solar	7.8 yr	7.8yr
+balcony-solar	7.8 yr	7.8yr
+balcony-solar	7.96 yr	7.96yr
+balcony-solar	8.0 yr	8.0yr
 balcony-solar	8.1 yr	8.1yr
-balcony-solar	8.1 yr	8.1yr
-balcony-solar	8.2 yr	8.2yr
-balcony-solar	8.3 yr	8.3yr
-balcony-solar	9.7 yr	9.7yr
-balcony-solar	9.80 yr	9.80yr
-balcony-solar	9.9 yr	9.9yr
+balcony-solar	9.3 yr	9.3yr
+balcony-solar	9.3 yr	9.3yr
+balcony-solar	9.72 yr	9.72yr
 balcony-solar	A cost ceiling is the maximum upfront cost that 	5% 1%
-balcony-solar	A different increment can support more cost: the	$803 $2,000 $1,413 $3,956
-balcony-solar	After 27 kWh home storage plus credited PV, port	27kWh $13 $44 $96 $328
-balcony-solar	At 800 W, two Stream Ultra X units with panels s	$990.01 $3,907 $897.54 $92.46
+balcony-solar	A different increment can support more cost: the	$786 $2,000 $1,339 $3,828
+balcony-solar	After 27 kWh home storage plus credited PV, port	27kWh $14 $44 $106 $326
+balcony-solar	At 800 W, two Stream Ultra X units with panels s	$998.96 $3,907 $903.38 $95.58
 balcony-solar	At 85% round-trip efficiency, grid recharge need	85% 11.29kWh 13.02kWh 20% $169.13 $121.89
 balcony-solar	At an assumed $2,500 complete cost, the combined	$2,500 3.4yr 2.4yr
-balcony-solar	At the separate high-output settings, the generi	$1,874 $6,199 $1,874 $7,999
+balcony-solar	At the separate high-output settings, the generi	$1,841 $6,199 $1,841 $7,999
 balcony-solar	Balco 260 12.8 kWh + 1.8 kW panel bundle + meter	12.8kWh 1.8kW
 balcony-solar	Balco 260 12.8 kWh + 1.8 kW panel bundle + meter	12.8kWh 1.8kW
 balcony-solar	Balco 260 12.8 kWh + 1.8 kW panel bundle + meter	12.8kWh 1.8kW
@@ -12293,22 +12498,22 @@ balcony-solar	Balco 260 12.8 kWh + 1.8 kW panel bundle + meter	12.8kWh 1.8kW
 balcony-solar	Balco 260 12.8 kWh + 1.8 kW panel bundle + meter	12.8kWh 1.8kW
 balcony-solar	Balco 260 and 1.8 kW panel bundle ; BC260 expans	1.8kW
 balcony-solar	Balco 260 and 1.8 kW panel bundle ; BC260 expans	1.8kW
-balcony-solar	Battery time-shifting supplies most of the model	$84.43 $130.91 12.2yr 18.9yr
+balcony-solar	Battery time-shifting supplies most of the model	$86.57 $133.64 11.9yr 18.4yr
 balcony-solar	Bluetti Apex 300 plus two B500K batteries starts	$5,077
 balcony-solar	Ceilings discount savings at 5% per year, assume	5% 1% 0%
-balcony-solar	Cheap-hour charging does not cut the annual peak	20.16kW
+balcony-solar	Cheap-hour charging does not cut the annual peak	17.62kW
 balcony-solar	Component prices were checked on 2026-10-24. The	$1.1193
-balcony-solar	Expanding Stream storage from 7.68 to 11.52 kWh 	7.68kWh 11.52kWh $26.67 $1,084 40.66yr $273.72 $1,084 3.96yr
+balcony-solar	Expanding Stream storage from 7.68 to 11.52 kWh 	7.68kWh 11.52kWh $26.81 $1,084 40.45yr $267.55 $1,084 4.05yr
 balcony-solar	For qualifying receptacle PV, the statutory 1.2 	1.2kW
-balcony-solar	For that same standalone case, reserve from 10% 	10% 30% $742 $581 $696 $603
-balcony-solar	For the separate generic 3.84 kWh/1.2 kW storage	3.84kWh 1.2kW $434 $764 $666
-balcony-solar	Generic home storage alone saves $1,964/yr at 13	$1,964 13.5kWh $2,490 27kWh $2,378
+balcony-solar	For that same standalone case, reserve from 10% 	10% 30% $736 $576 $690 $597
+balcony-solar	For the separate generic 3.84 kWh/1.2 kW storage	3.84kWh 1.2kW $435 $758 $659
+balcony-solar	Generic home storage alone saves $1,930/yr at 13	$1,930 13.5kWh $2,438 27kWh $2,339
 balcony-solar	Home 13.5 kWh + Panels + portable battery; no ex	13.5kWh
 balcony-solar	Home storage; 13.5 kWh	13.5kWh
 balcony-solar	Panels add 1 kW DC beside the existing rooftop. 	1kW 3.84kWh 0.8kW
 balcony-solar	Portable battery only; 0.8 kW output	0.8kW
-balcony-solar	Present-NBT repricing gives the matched portable	$752 $778 $122 $171
-balcony-solar	Price panels against their own saving. After mat	0.8kW $456 $140 $1,936 $3,379 $597 $1,041
+balcony-solar	Present-NBT repricing gives the matched portable	$753 $779 $126 $175
+balcony-solar	Price panels against their own saving. After mat	0.8kW $457 $145 $1,943 $3,391 $618 $1,078
 balcony-solar	Sensitivity: 1.2 kW shared AC output; 1.5 kW DC 	1.2kW 1.5kW
 balcony-solar	Standard baskets include 1.6 kW DC of Renogy pan	1.6kW $1,593.99 1.8kW
 balcony-solar	Stream needs its supported phase, circuit and co	1.8kW
@@ -12316,82 +12521,82 @@ balcony-solar	The 3.84 kWh portable runtime example gives 9.14	3.84kWh 9.14hours
 balcony-solar	The Balco bundle includes 1.8 kW DC from four 45	1.8kW $254.90
 balcony-solar	The capacity sweep uses standalone generic stora	1.2kW 1.2kW
 balcony-solar	The generic case adds 1 kW DC of panels and 3.84	1kW 3.84kWh 0.8kW 20% 85%
-balcony-solar	The manufacturer advertised one EcoFlow Stream U	$1,399 1.92kWh $255 $295
-balcony-solar	The matched portable-only case buys 1,278 kWh of	1,278kWh 533kWh 1,540kWh 272kWh 87.6kWh 23,132kWh 9,360kWh
+balcony-solar	The manufacturer advertised one EcoFlow Stream U	$1,399 1.92kWh $254 $292
+balcony-solar	The matched portable-only case buys 1,279 kWh of	1,279kWh 528kWh 1,536kWh 271kWh 87.6kWh 22,866kWh 9,422kWh
 balcony-solar	The owner's Delta Pro Ultra X proposal starts at	$7,999 $8,373 $1,800
 balcony-solar	The primary simulation uses a 0.8 kW shared outp	0.8kW 1.2kW
 balcony-solar	The standard baskets add $1,593.99 for four 400 	$1,593.99
 balcony-solar	These 22 cases start after the free EV change, r	20% 85% 1.2kW
-balcony-solar	With panels and no extra credit, the battery cha	1,505kWh 266kWh 87.6kWh 22,879kWh 10,743kWh 9,560kWh
-balcony-solar	Without extra-export credit, panels alone change	$103 $742
+balcony-solar	With panels and no extra credit, the battery cha	1,498kWh 264kWh 87.6kWh 22,602kWh 10,808kWh 9,619kWh
+balcony-solar	Without extra-export credit, panels alone change	$107 $743
 pre	Household Single-family home · SDG&E Coastal cli	10.05kW
 pre	SDG&E Green Button 15-min electric + daily gas i	365days 365days
 pre	super-off-peak 12.5¢ off-peak ~51¢ super-off 12.	12.5¢ 51¢ 12.5¢ 61¢ 87¢
-s0	$1,222/yr	$1,222
-s0	5.9–6.1 yr	5.9yr 6.1yr
-s0	Across 10am–2pm, grid power averages ~2.5× clean	365days 416kg
-s0	Actual electric bill: $3,282/yr from a complete 	$3,282 365days
-s0	After that free change, one proposed Powerwall 3	$2,378 $14,500 6.1yr $218 27yr
-s0	Always-on baseload: identified, de-prioritized. 	88.2% 1.03kW 8,760hours 9,023kWh
-s0	At 800 W, two Stream Ultra X units with panels s	$990.01 $3,907 $897.54 $92.46
-s0	Battery comparisons use different starting cases	$2,464 $2,378 $14,500 6.1yr
-s0	Fix EV charging timing. Moving all of it to supe	$1,222 100% $1,010 80% 80% 2,618kWh 911kWh 1,708kWh 13,806kWh 25% $479
+s0	$813/yr	$813
+s0	6.0–6.2 yr	6.0yr 6.2yr
+s0	Across 10am–2pm, grid power averages ~2.5× clean	365days 290kg
+s0	Actual electric bill: $3,964/yr from a complete 	$3,964 365days
+s0	After that free change, one proposed Powerwall 3	$2,339 $14,500 6.2yr $250 24yr
+s0	Always-on baseload: identified, de-prioritized. 	87.1% 1.00kW 8,760hours 8,760kWh
+s0	At 800 W, two Stream Ultra X units with panels s	$998.96 $3,907 $903.38 $95.58
+s0	Battery comparisons use different starting cases	$2,406 $2,339 $14,500 6.2yr
+s0	Fix EV charging timing. Moving all of it to supe	$813 100% $670 80% 80% 1,883kWh 516kWh 1,367kWh 13,706kWh 25% $482
 s0	Free win: fully super-off-peak EV charging (sess	100%
-s0	Larger additions can use a separate eligible tar	$2,106.33 $2,458.39
-s0	Modeled hardware-only battery payback before and	8.4yr
+s0	Larger additions can use a separate eligible tar	$2,092.69 $2,439.65
+s0	Modeled hardware-only battery payback before and	8.7yr
 s0	More solar? Defer the purchase. The 10.05 kW arr	10.05kW 60% 63%
-s0	Plan: stay on EV-TOU-5. It is the cheapest table	$961
-s0	Stay on EV-TOU-5. Change the EV schedule first: 	$1,222 80% $1,010
-s0	The actual electric bill was $3,282/yr (~$274/mo	$3,282 $274 365days
-s0	The free EV-charging fix saves a modeled $1,222/	$1,222 6.1yr
-s0	The gap between the actual and modeled totals is	$1,619.16 $1,236.21
-s0	The lifetime model reaches the gross solar cost 	$37,845 $16 $2,353 30% $5,000 11.8%
-s0	The model reaches the $37,845 gross cost during 	$37,845 $16 $2,353 $5,000
+s0	Plan: stay on EV-TOU-5. It is the cheapest table	$1,034
+s0	Stay on EV-TOU-5. Change the EV schedule first: 	$813 80% $670
+s0	The actual electric bill was $3,964/yr (~$330/mo	$3,964 $330 365days
+s0	The free EV-charging fix saves a modeled $813/yr	$813 6.2yr
+s0	The gap between the actual and modeled totals is	$467.08 $378.17
+s0	The lifetime model reaches the gross solar cost 	$37,845 $1,836 $4,159 30% $5,000 11.8%
+s0	The model reaches the $37,845 gross cost during 	$37,845 $1,836 $4,159 $5,000
 s0	The owner identifies the load as home-lab comput	$323
-s0	The price map values that load at about $3,155/y	$3,155 $3,194 1.2%
-s0	Use the 10am–2pm weekday super-off-peak window. 	12.5¢ 10.4¢
-s0	Weekday super-off-peak: 12.5¢ midday power, year	12.5¢
-s0	~$274/mo	$274
-s1	0 of 45 buckets differ; max residual 0.50 kWh (=	0.50kWh 0.132%
-s1	Grid flows come from SDG&E's meter (23,376 kWh i	23,376kWh 9,964kWh 365days 29,914kWh 13,800kWh
-s1	The annual Enphase record shows 16,502 kWh of so	16,502kWh 1,642kWh 1.2% 1.5%
-s1	The saved SAM8760 load series totals 29,857 kWh,	29,857kWh 57kWh 0.2%
-s10	$136.35/yr	$136.35
-s10	$160.58/yr	$160.58
-s10	$224.03/yr	$224.03
-s10	$259.71/yr	$259.71
-s10	$29.35/yr	$29.35
-s10	$360.38/yr	$360.38
-s10	$43.73/yr	$43.73
-s10	$73.08/yr	$73.08
-s10	$99.13/yr	$99.13
+s0	The price map values that load at about $3,060/y	$3,060 $3,086 0.8%
+s0	Use the 10am–2pm weekday super-off-peak window. 	12.5¢ 12.7¢ 10.4¢
+s0	Weekday super-off-peak costs 12.5¢ per kWh in su	12.5¢
+s0	~$330/mo	$330
+s1	0 of 42 buckets differ; max residual 0.50 kWh (=	0.50kWh 0.107%
+s1	Grid flows come from SDG&E's meter (23,059 kWh i	23,059kWh 9,974kWh 365days 29,701kWh 13,700kWh
+s1	The annual Enphase record shows 16,616 kWh of so	16,616kWh 1,653kWh 1.9% 8.3%
+s1	The saved SAM8760 load series totals 29,628 kWh,	29,628kWh 73kWh 0.2%
+s10	$115.61/yr	$115.61
+s10	$139.08/yr	$139.08
+s10	$14.23/yr	$14.23
+s10	$202.45/yr	$202.45
+s10	$219.88/yr	$219.88
+s10	$22.36/yr	$22.36
+s10	$318.06/yr	$318.06
+s10	$36.59/yr	$36.59
+s10	$80.80/yr	$80.80
 s10	+350.31 , components +350.31, residual $0.00	$0.00
 s10	100% (whole floor, unverified — a live possibili	100%
-s10	143.1 yr	143.1yr
-s10	19.5% (if a dryer is present at the external ben	19.5% 108therms
+s10	11.1% (if a dryer is present at the external ben	11.1% 108therms
 s10	24 periods, 699 days modeled · same-date bill ra	699days
-s10	30.8 yr	30.8yr
-s10	42.4 yr	42.4yr
+s10	295.2 yr	295.2yr
+s10	36.3 yr	36.3yr
+s10	52.0 yr	52.0yr
+s10	68.7% (if a dryer is present at the external ben	68.7% 38therms
 s10	7 periods, 216 days modeled	216days
-s10	71.7% (if a dryer is present at the external ben	71.7% 38therms
-s10	A super-off-peak timer lowers the modeled electr	$72.38 $288.00 $431.14
+s10	A super-off-peak timer lowers the modeled electr	$65.51 $252.55 $388.99
 s10	A water-heater conversion has no confirmed elect	125%
 s10	Across the full period, the CCA arrangement cost	$197.97 $180.46 $17.51 9.7% $2.25
-s10	Actual current charges total $3,282.22 for June 	$3,282.22 $274 $81 $4,901.38
-s10	After $406.87 of avoided gas, the uniform cases 	$406.87 $87.02 $140.35 $7.00 $7.00
+s10	Actual current charges total $3,964.13 for Novem	$3,964.13 $330 $49.36 $4,431.21
+s10	After $394.77 of avoided gas, the uniform cases 	$394.77 $81.02 $133.34 $2.54 $2.54
 s10	Another four cells, with actual CEA charges tota	$23.01
 s10	Answering household.appliance_fuels settles whic	$5.85
 s10	As a sensitivity, each additional $12 per month 	$12 $144
-s10	At COP 3.5 under the illustrative uniform schedu	167.0yr 47.1yr 68.3yr
-s10	At COP 3.5, the modeled electricity increase is 	$111 $320 $561
-s10	At central UEF and the 100%-floor share, the uni	100% 20.5yr $2,800 30.8yr $4,200 58.7yr $8,000
-s10	At the central installed-cost estimate, modeled 	30.8yr 100% 143.1yr
-s10	At the unverified 100%-floor share and central U	100% 608kWh 193kWh $224.03 $136.35
+s10	At COP 3.5 under the illustrative uniform schedu	179.3yr 50.6yr 73.1yr
+s10	At COP 3.5, the modeled electricity increase is 	$109 $314 $551
+s10	At central UEF and the 100%-floor share, the uni	100% 24.2yr $2,800 36.3yr $4,200 69.2yr $8,000
+s10	At the central installed-cost estimate, modeled 	36.3yr 100% 295.2yr
+s10	At the unverified 100%-floor share and central U	100% 550kWh 176kWh $202.45 $115.61
 s10	CCA cost $20.77 less ($10.85/yr less) — the pric	$20.77 $10.85
 s10	CCA product = "Clean Impact Plus", only a +$0.00	$0.001 3.871¢
 s10	CCA would have cost $80.25 more ($135.70/yr) — n	$80.25 $135.70
 s10	CEA would have been $9.87 cheaper (−5.5%) — one 	$9.87 5.5%
-s10	Daily meter readings total about 343 therms/yr. 	343therms 143therms $922 $2.70 $4,204 $3,282 $922
+s10	Daily meter readings total about 323 therms/yr. 	323therms 124therms $858 $2.67 $4,822 $3,964 $858
 s10	Direction A compares the same CCA-era usage at C	699days $20.77 $10.85
 s10	Direction A remains the comparison basis because	$9.87 $1.36 $27.87 $10.85
 s10	Direction B prices seven bundled-era periods, 21	216days $80.25 $135.70 $472.80
@@ -12399,58 +12604,58 @@ s10	For EV-TOU-5, it replaces the $16 monthly Basic 	$16 $8.15
 s10	For the three priced cells, the data supports tw	$84.47 $18.68 $103.15 $15.48 $68.99 $84.47 $34.16 $20.77 $89.76
 s10	Fourteen net-export cells are excluded. Their ac	$338.87 $0
 s10	Generation billed at $0.51684 on-peak / $0.15975	$0.51684 $0.15975 $0.04961
-s10	Historical fixed charges change modeled cost by 	$25.50 1.6% $47.39 2.9%
-s10	If an AC replacement is already due, the furnace	$4,098 47.1yr 64.0% 100% 71.7% 19.5%
+s10	Historical fixed charges change modeled cost by 	$0.00 $29.46 6.3%
+s10	If an AC replacement is already due, the furnace	$4,098 50.6yr 70.6% 100% 68.7% 11.1%
 s10	On net-import energy that this analysis can pric	$10.85
 s10	On priced net-import energy, the CCA (Clean Ener	$11 699days $338.87
-s10	On the furnace's standalone install-cost basis, 	16.6% 100% 71.7% 19.5%
-s10	On the matched June 2026 basis the same cases gi	$4,098 36.2yr 15yr 15yr 14.2yr $14,529 128.2yr 15yr 15yr 50.5yr
-s10	On the matched June 2026 basis, the installation	$39.91 364.0yr 242.1yr $103.48 40.6yr 34.0yr
-s10	On the matched June 2026 basis, with $379.86 of 	$379.86 $60.01 $113.34 $20.01
-s10	On the unverified 100%-water-heater-share basis,	100% $18,729 $203.91 91.8yr $163.49 114.6yr
-s10	Over the study's 15-year useful life, the unifor	15yr $4,098 4% 5% $3,130 $3,195 $2,538 $2,641 $4,020 $4,025 15yr $803 $1,022 $598 $831
+s10	On the furnace's standalone install-cost basis, 	18.6% 100% 68.7% 11.1%
+s10	On the matched June 2026 basis the same cases gi	$4,098 37.8yr 15yr 15yr 14.7yr $14,529 134.0yr 15yr 15yr 52.0yr
+s10	On the matched June 2026 basis, the installation	$40.00 363.2yr 259.1yr $92.19 45.6yr 38.8yr
+s10	On the matched June 2026 basis, with $369.83 of 	$369.83 $56.08 $108.40 $22.40
+s10	On the unverified 100%-water-heater-share basis,	100% $18,729 $180.90 103.5yr $148.27 126.3yr
+s10	Over the study's 15-year useful life, the unifor	15yr $4,098 4% 5% $3,197 $3,257 $2,615 $2,714 $4,070 $4,072 15yr $918 $1,129 $716 $941
 s10	Price timing changes more than the fixed-weight 	14.6% 7.8% 4.0% 2.01yr 35.1% 14.2% 20.6% 21.1% 97.8%
-s10	Seasonal totals cannot supply the missing hourly	8,708kWh 3,645kWh
-s10	Separately, the statements' printed charges of $	$922.34 $747.86 $174.48 $174.22 $0.26
-s10	Simple payback depends on the heating schedule. 	$4,098 29.2yr 15yr 15yr 13.8yr 13.0yr $14,529 103.5yr 15yr 15yr 46.2yr
-s10	The $136.35 interval-based saving is $68.65/yr b	$136.35 $68.65 $205
+s10	Seasonal totals cannot supply the missing hourly	7,344kWh 3,113kWh
+s10	Separately, the statements' printed charges of $	$858.11 $697.15 $160.96 $160.91 $0.05
+s10	Simple payback depends on the heating schedule. 	$4,098 30.7yr 15yr 15yr 14.3yr 13.5yr $14,529 109.0yr 15yr 15yr 47.8yr
+s10	The $115.61 interval-based saving is $71.39/yr b	$115.61 $71.39 $187
 s10	The $178.93 TOU energy increase contains two sep	$178.93 $84.47 $94.46
-s10	The 12 statements in the annual gas baseline bil	341therms $922.34 9therms $22.94 72therms $203.25 61therms $170.88 342.6therms 12.2therms
+s10	The 12 statements in the annual gas baseline bil	321therms $858.11 8therms $19.68 72therms $203.25 61therms $170.88 323.0therms 8.1therms
 s10	The 2024 statement applies $128.39 of NEM genera	$128.39 $48.25 $5.06 $123.33
 s10	The AB 205 fixed charge already appears in these	$24.15 $0.79343
 s10	The AC-only comparator is Table 7's $10,431 case	$10,431 $4,098 $13,808
-s10	The actual and modeled totals cover different 36	365days $1,619.16 $53.96 3.3%
+s10	The actual and modeled totals cover the same 365	365days $467.08 $0.00
 s10	The actual baseline uses 12 detailed electric st	365days 915days
 s10	The billing-history export shows $0.00 current c	$0.00 $78.22
 s10	The cited 2025 California Statewide Codes & Stan	$14,529
-s10	The combined-install calculation continues to us	$203.91
+s10	The combined-install calculation continues to us	$180.90
 s10	The conversion assumes an existing furnace effic	78% 78%
-s10	The dryer and cooking benchmark high ends total 	122.6% 78.8% 43.8% 168therms $0.00
+s10	The dryer and cooking benchmark high ends total 	133.3% 85.7% 47.6% 168therms $0.00
 s10	The early-summer bill rises from $48.25 to $398.	$48.25 $398.56
-s10	The electric model also adds both loads before i	$0.07 $203.91
-s10	The gas regression uses 364 days of daily readin	364days 0.376therms 0.1812therms 206therms $557
-s10	The heating-degree-day regression assigns up to 	137therms $360.38
-s10	The joint model prices both conversions together	$136.35 $87.02 $223.37 $19.39 $19.39 $0.00 $123.58 $60.01 $183.59 $20.04
-s10	The model allocates each statement's billed ther	$406.87 $379.86
-s10	The modeled water-heater step avoids up to $360/	$360 $407
-s10	The next term changes modeled cost by −$273.12, 	$273.12 16.9% $290.53 $17.41 $273.12
+s10	The electric model also adds both loads before i	$0.05 $180.90
+s10	The gas regression uses 364 days of daily readin	364days 0.345therms 0.1922therms 197therms $532
+s10	The heating-degree-day regression assigns up to 	126therms $318.06
+s10	The joint model prices both conversions together	$115.61 $81.02 $196.63 $15.68 $15.68 $0.00 $108.27 $56.08 $164.35 $16.03
+s10	The model allocates each statement's billed ther	$394.77 $369.83
+s10	The modeled water-heater step avoids up to $318/	$318 $395
+s10	The next term changes modeled cost by −$76.48, a	$76.48 16.4% $99.66 $23.19 $76.48
 s10	The payment mode stays the same. On May 2, 2025,	$0.00
-s10	The remaining −$1,236.21, about 76.3% of the gap	$1,236.21 76.3% 99.0%
+s10	The remaining −$378.17, about 81.0% of the gap, 	$378.17 81.0% 97.0%
 s10	The same 2026 statement prints both providers' r	$170.59 $180.46 $9.87 5.5%
 s10	The saved GR-Residential gas statements show var	$2.25 $2.81 $0
-s10	The schedule ranges are +$296.33/yr to −$154.61/	$296.33 $154.61 $314.78 $61.01 $268.64 $295.03
-s10	The separate flat-price midday-timer calculation	$205 $136.35 100% $68.65 $136.35 $288.00
+s10	The schedule ranges are +$286.00/yr to −$156.05/	$286.00 $156.05 $304.16 $64.22 $258.76 $293.80
+s10	The separate flat-price midday-timer calculation	$187 $115.61 100% $71.39 $115.61 $252.55
 s10	The two directions disagree in sign: Direction A	$10.85 $135.70 $377.60 $18.16 $20.77
-s10	The unanswered household.appliance_fuels field l	38therms 108therms 27.7% 78.8% 40therms 60therms 29.2% 43.8%
-s10	The water heater can avoid at most $360.38/yr of	$360.38 137therms
+s10	The unanswered household.appliance_fuels field l	38therms 108therms 30.2% 85.7% 40therms 60therms 31.7% 47.6%
+s10	The water heater can avoid at most $318.06/yr of	$318.06 126therms
 s10	This statement belongs to the 699-day comparison	699days $10.85
-s10	This study's regression finds 205 therms/yr of s	205therms 4.3% 6.4%
-s10	Together, the sourced delivery and fixed-charge 	$72.89 4.5% 1,168.3kWh 247days $72.89
-s10	Two generation-side charges have no counterpart 	$13.09 0.8% $3.94 0.2%
+s10	This study's regression finds 197 therms/yr of s	197therms 1.0% 1.6%
+s10	Together, the sourced delivery and fixed-charge 	$29.46 6.3% 363.8kWh 98days $29.46
+s10	Two generation-side charges have no counterpart 	$13.09 2.8% $3.94 0.8%
 s10	Two provider effects sit outside this energy-onl	$8.07 $189.93 $2.09 $0.09 $2.00 $10.85
-s10	Under the uniform schedule at COP 4.2, standalon	103.5yr 29.2yr 2075.6yr 585.4yr $7.00
-s10	With gas at each statement's own rates, the inst	$67.56 215.1yr 167.0yr $116.89 35.9yr 30.8yr
-s10	With no recurring fixed charge to release, that 	167.0yr $0 242.1yr
+s10	Under the uniform schedule at COP 4.2, standalon	109.0yr 30.7yr 5720.1yr 1613.4yr $2.54
+s10	With gas at each statement's own rates, the inst	$65.29 222.5yr 179.3yr $99.88 42.1yr 36.3yr
+s10	With no recurring fixed charge to release, that 	179.3yr $0 259.1yr
 s10	Within the same three priced cells, the price ef	$0.63 $25.11 $9.00 $10.81 $16.49 $24.36
 s10	fixed charge ($16.00/mo → $0.79343/day)	$16.00 $0.79343
 s10	observed change (32 days → 29 days)	32days 29days
@@ -12461,25 +12666,25 @@ s11	$10,100	$10,100
 s11	$15,900	$15,900
 s11	$21,500	$21,500
 s11	$28,000 — crosses the ITC-net $26,492	$28,000 $26,492
-s11	$34,600	$34,600
-s11	$37,900 — crosses the gross $37,845; $37,868 to 	$37,900 $37,845 $37,868 $23
+s11	$34,700	$34,700
+s11	$39,700 — crosses the gross $37,845; $39,687 to 	$39,700 $37,845 $39,687 $1,842
 s11	$4,900	$4,900
-s11	At June 1, 2026 rates, the same usage year costs	$9,853 $4,901 $4,950 $0.30 $0.42
+s11	At June 1, 2026 rates, the same usage year costs	$9,405 $4,431 $4,950 $0.30 $0.42
 s11	If the 30% federal ITC was claimed, the $26,492 	30% $26,492 77%
-s11	The $4,901 modeled annual balance before settlem	$4,901 $289.60 5.9% $488.15 10.0% $777.75 15.9%
+s11	The $4,431 modeled annual balance before settlem	$4,431 $289.60 6.5% $481.24 10.9% $770.84 17.4%
 s11	The available bills show the limitation of a sin	4.0% 2.01yr 14.2% 35.1% 20.6% 21.1%
-s11	The configured case, a Mar 1, 2026 change with t	$23 $37,868
+s11	The configured case, a Mar 1, 2026 change with t	$1,842 $39,687
 s11	The invoice records $37,845 paid in full in Dece	$37,845 10%
-s11	The model reaches the $37,845 gross cost during 	$37,845 $16 $2,353 $115
+s11	The model reaches the $37,845 gross cost during 	$37,845 $1,836 $4,159 144days $69
 s11	The table shows the configured case. The cumulat	$100 $100
-s11	Two inputs that the evidence does not settle set	$16 $409 $2,338 $2,353
-s11	Without the March and April weekday midday windo	$0.45 $40,191 52%
-s11	~$3,200	$3,200
+s11	Two inputs that the evidence does not settle set	$1,836 $2,231 $4,143 $4,159
+s11	Without the March and April weekday midday windo	$0.45 $41,996 52%
 s11	~$4,900	$4,900
+s11	~$5,000	$5,000
 s11	~$5,200	$5,200
 s11	~$5,600	$5,600
 s11	~$5,800	$5,800
-s11	~$6,400	$6,400
+s11	~$6,500	$6,500
 s11	~$6,700	$6,700
 s12	August 12, 2024 cleaning: $200 cost and +11.8% p	$200 11.8%
 s12	The 2024 pre-cleaning median, 57.8 kWh per day, 	57.8kWh 11.8% 0kWh 8.6% 19days
@@ -12499,225 +12704,225 @@ s13	$0.556	$0.556
 s13	$0.605	$0.605
 s13	$0.819	$0.819
 s13	$0.868	$0.868
-s13	+$10,105	$10,105
-s13	+$14,797	$14,797
-s13	+$5,422	$5,422
-s13	+$7,155	$7,155
+s13	+$14,316	$14,316
+s13	+$5,095	$5,095
+s13	+$6,800	$6,800
+s13	+$9,702	$9,702
 s13	10-yr NPV (5% discount)	10yr 5%
 s13	12%/yr	12%
 s13	3%/yr	3%
-s13	4.9 yr	4.9yr
 s13	5%/yr	5%
+s13	5.0 yr	5.0yr
 s13	5.3 yr	5.3yr
 s13	5.6 yr	5.6yr
-s13	5.8 yr	5.8yr
+s13	5.9 yr	5.9yr
 s13	8%/yr (assumed scenario)	8%
-s13	A separate flat-credit sensitivity gives $2,534 	$2,534 3¢ $2,520 5¢ $2,500 8¢ $2,500 $2,534 $2.75 5¢
+s13	A separate flat-credit sensitivity gives $2,477 	$2,477 3¢ $2,464 5¢ $2,445 8¢ $2,445 $2,477 $2.25 5¢
 s13	A summer weekday kWh from 10am to 2pm costs 12.5	12.5¢
-s13	At 2026 NBT prices, the same dispatch adds $2,51	$2,517.25 $2,464 51¢ 87¢ 4.7¢ $2,106.33
-s13	CAISO records cover 364 of the analysis year's 3	365days 270.1kg 5,402.4kg
-s13	March 8, 2026 uses the month's hour-of-day means	364days
-s13	Modeled pre-settlement NEM 2.0 value is $2,106–2	$2,106 $2,458 416kg
-s13	Moving the 2,618 mistimed EV kWh to overnight in	232.8kg 182.8kg 416kg
-s13	Question 10: modeled NEM 2.0 grandfathering valu	$2,106.33 $2,458.39
+s13	At 2026 NBT prices, the same dispatch adds $2,46	$2,461.75 $2,406 51¢ 87¢ 4.7¢ $2,092.69
+s13	CAISO records cover 360 of the analysis year's 3	365days 265.5kg 5,276.4kg
+s13	Five days use their month's hour-of-day means: M	360days
+s13	Modeled pre-settlement NEM 2.0 value is $2,093–2	$2,093 $2,440 290kg
+s13	Moving the 1,883 mistimed EV kWh to overnight in	162.7kg 126.9kg 290kg
+s13	Question 10: modeled NEM 2.0 grandfathering valu	$2,092.69 $2,439.65
 s13	Summer's full-window trend is driven by one $0.0	$0.0484 21.4% 0.48% 95% 4.73% 3.95% 10.01% 10.05%
-s13	That policy avoids 244.1 kg per year net but sav	244.1kg $144.58 $2,464.25 $2,319.67 63.1¢ 687.0kg 0.187kg
+s13	That policy avoids 228.1 kg per year net but sav	228.1kg $147.40 $2,406.00 $2,258.60 63.0¢ 642.6kg 0.179kg
 s13	The 3%, 5%, 8%, and 12% table therefore stays an	3% 5% 8% 12%
 s13	The NBT battery comparison uses published 2026 p	20yr
-s13	The alternative excludes SDG&E's Generation comp	$2,458.39 $352.06
+s13	The alternative excludes SDG&E's Generation comp	$2,439.65 $346.96
 s13	The archived October 2025 year-to-date NEM ledge	$1,005.31 $492.91 $512.40
-s13	The carbon-focused policy uses the same control 	46.7% 53.3% 205.6kg
-s13	The cost-focused and carbon-focused runs cycle 4	2,394kWh $2,464.25 $2,464 $5
+s13	The carbon-focused policy uses the same control 	46.7% 53.3% 202.1kg
+s13	The cost-focused and carbon-focused runs cycle 4	2,300kWh $2,406.00 $2,406 $5
 s13	The household exports mostly at midday, when NBT	1¢ $1.08 4.7¢
-s13	The mixed policy discharges when electricity is 	$1,934.79 79% 172.7kg 2% 1.7% 71.4kg
-s13	The model values NEM 2.0 grandfathering at $2,10	$2,106.33 $2,458.39 $4,901.38 $7,007.70 $2,106.33
+s13	The mixed policy discharges when electricity is 	$1,869.47 78% 185.5kg 2% 1.0% 42.6kg
+s13	The model values NEM 2.0 grandfathering at $2,09	$2,092.69 $2,439.65 $4,431.21 $6,523.90 $2,092.69
 s13	The nine-year-locked schedule rises between year	$0.087 $0.090
-s13	The price-aware battery policy used in §6 and §7	270.1kg
-s13	The price-aware policy gives 4,930.2 kg CO₂ per 	4,930.2kg 442.9kg
+s13	The price-aware battery policy used in §6 and §7	265.5kg
+s13	The price-aware policy gives 4,777.3 kg CO₂ per 	4,777.3kg 414.5kg
 s13	The principal case combines SDG&E Delivery and G	$0.01
-s13	The simulation in data/deep_results.json uses th	$2,378 0% 10% 0.5% 2.5% $12,500 $17,000 5.7yr 5.0yr 6.6yr 4% $7,548 $2,378
-s13	The table starts with $2,378/yr of additional ba	$2,378 $14,500 1% 5% $1,718 $2,378
+s13	The simulation in data/deep_results.json uses th	$2,339 0% 10% 0.5% 2.5% $12,500 $17,000 5.8yr 5.1yr 6.7yr 4% $7,189 $2,339
+s13	The table starts with $2,339/yr of additional ba	$2,339 $14,500 1% 5% $1,660 $2,339
 s13	This analysis covers delivery only. Of 915 days,	915days $0.00000
-s13	Weekday 10am to 2pm has the same super-off-peak 	$1,222 915.1kg
+s13	Weekday 10am to 2pm has the same super-off-peak 	$813 913.6kg
 s13	Winter's full-window fit does not establish grow	9.55% 95% 1.39% 21.70% $0.0286 12.6% 4.22% 95% 6.89% 16.66% 15.26% 28.19%
-s14	Bill validation: analysis/parse_bills.py reads 1	365days $3,282
+s14	Bill validation: analysis/parse_bills.py reads 1	365days $3,964
 s14	Carbon ( §13 ): CAISO Today's Outlook provides f	365days
 s14	Charging uses solar surplus first, then super-of	90% 11.5kW 5kW 8kW 2.5kW
 s14	Cleaning diff-in-diff ( §12 ): 30-day pre/post w	30days
 s14	Data sources: SDG&E My Energy Center: Green Butt	10.05kW
 s14	Environmental sources: NOAA/RCC ACIS daily preci	365days
-s14	Four policies simulate 15-minute operation for o	$1,718 $1,952 $2,327 $2,464 6.3%
+s14	Four policies simulate 15-minute operation for o	$1,660 $1,888 $2,266 $2,406 6.7%
 s14	Grid data: SDG&E Green Button 15-min export (37,	365days
 s14	NBT counterfactual & price map ( §13 ): the prin	8¢
-s14	NEM-ST SC 1(f), sheet 6 specifies metered-interv	456days 0.995kWh 0.520kWh 1.56kWh
-s14	Package savings compare runs of analysis/behavio	$3,282
-s14	Plan-matrix scope: The §3 and §4 comparisons ran	$2,458 $2,464
-s14	Quiet-night floor method ( usage evidence ): ana	2kW 8,760hours 1.2%
+s14	NEM-ST SC 1(f), sheet 6 specifies metered-interv	426days 1.245kWh 0.602kWh 1.56kWh
+s14	Package savings compare runs of analysis/behavio	$3,964
+s14	Plan-matrix scope: The §3 and §4 comparisons ran	$2,404 $2,406
+s14	Quiet-night floor method ( usage evidence ): ana	2kW 8,760hours 0.8%
 s14	Rates: SDG&E Total Rates Tables eff. 6/1/2026 (E	$0.02828 $0.00591 $0.79343 9.2kWh
-s14	Solar/load data: The sources are Enphase SAM 876	2%
+s14	Solar/load data: The sources are Enphase SAM 876	2.1%
 s14	The EV detector selects contiguous runs of at le	2.5kW 24hours 8kW 11.5kW
-s14	The battery changes the physical import/export s	$2,378
+s14	The battery changes the physical import/export s	$2,339
 s14	The pre-fit adequacy rule needs at least three d	365days 95%
-s15	$1,222/yr reference	$1,222
-s15	*The ~4% figure belongs to the modeled battery p	4% 874kWh
+s15	$813/yr reference	$813
+s15	*The ~3% figure belongs to the modeled battery p	3% 577kWh
 s15	1 · Check EV charging ($0)	$0
-s15	17%	17%
-s15	81%	81%
+s15	16%	16%
+s15	86%	86%
 s15	Check how the two cars share the installed charg	11.5kW 23kW 12.5¢
 s15	Check manufacturer enrollment if DSGS revenue af	$97 $213
 s15	Request a panel and service capacity check with 	16.5kW 11.5kW 5kW 11.5kW
 s15	Request a quote for a connection this panel supp	120%
 s15	Use midday charging when a car is home. Plug in 	10.4¢
-s15	~4%*	4%
+s15	~3%*	3%
 s15	≥95%	95%
 s2	Array: The registration records 30 × Panasonic 3	10.05kW
-s2	At age 6, the 10.05 kW array produced 16,502 kWh	10.05kW 16,502kWh 1,642kWh 63%
-s2	Daily range: mean 45.2 kWh · best ~63 · worst 2.	45.2kWh
+s2	At age 6, the 10.05 kW array produced 16,616 kWh	10.05kW 16,616kWh 1,653kWh 63%
+s2	Daily range: mean 45.5 kWh · best ~62 · worst 3.	45.5kWh
 s2	In service since: permission to operate (PTO) De	20yr
 s2	Inverters: 30 × Enphase IQ7X microinverters (IQ7	9.45kW
-s2	Production: 16,502 kWh/yr (CT meter; PVOutput an	16,502kWh 2%
-s2	Specific yield: 1,642 kWh/kW/yr · capacity facto	1,642kWh 18.7%
+s2	Production: 16,616 kWh/yr (CT meter; PVOutput an	16,616kWh 2.1%
+s2	Specific yield: 1,653 kWh/kW/yr · capacity facto	1,653kWh 18.9%
 s2	The array exports 60% of its production. Of thos	60% 63%
-s2	Where it goes: annual production equals 55% of t	55% 29,914kWh 6.5MWh 40% 10.0MWh 60%
+s2	Where it goes: annual production equals 56% of t	56% 29,701kWh 6.6MWh 40% 10.0MWh 60%
+s3	$4,144	$4,144
+s3	$4,413	$4,413
 s3	$4,519.65 — "Your Best Plan" ✓	$4,519.65
-s3	$4,576	$4,576
-s3	$4,882	$4,882
+s3	$5,178	$5,178
+s3	$5,447	$5,447
 s3	$5,464.92	$5,464.92
-s3	$5,537	$5,537
-s3	$5,843	$5,843
-s3	$6,081	$6,081
-s3	$6,297	$6,297
-s3	$6,356	$6,356
+s3	$5,832	$5,832
+s3	$6,048	$6,048
+s3	$6,079	$6,079
+s3	$6,162	$6,162
+s3	$6,196	$6,196
 s3	$6,373.78	$6,373.78
-s3	$6,441	$6,441
-s3	$6,466	$6,466
+s3	$6,492	$6,492
+s3	$6,554	$6,554
 s3	$6,621.44	$6,621.44
-s3	$6,720	$6,720
-s3	$6,913	$6,913
-s3	$7,261	$7,261
-s3	*TOU-DR-P excludes $1.16/kWh Reduce-Your-Use eve	$1.16 1.2% 1.5% $6,098 $6,491
-s3	+$1,474	$1,474
-s3	+$1,560	$1,560
-s3	+$2,031	$2,031
-s3	+$2,379	$2,379
-s3	+$961	$961
-s3	CEA vs SDG&E generation: the bills show the CEA 	$0.001 3.871¢ $300 $4,882 $4,576 $10.85
+s3	$6,981	$6,981
+s3	*TOU-DR-P excludes $1.16/kWh Reduce-Your-Use eve	$1.16 1.9% 8.3% $6,098 $6,491
+s3	+$1,034	$1,034
+s3	+$1,635	$1,635
+s3	+$1,749	$1,749
+s3	+$2,141	$2,141
+s3	+$2,567	$2,567
+s3	CEA vs SDG&E generation: the bills show the CEA 	$0.001 3.871¢ $300 $4,413 $4,144 $10.85
 s3	EV-TOU-5 costs least in the comparison below. Ea	2.1¢ $0.79343
-s3	EV-TOU-5 is still the cheapest plan for this hou	$4,882
+s3	EV-TOU-5 is still the cheapest plan for this hou	$4,413
 s3	NBC are charges on eligible grid consumption. Ea	$0.10663 130% 9.0kWh
 s3	The $10.85/yr estimate averages 24 CCA-era billi	$10.85 $338.87 $23.01
-s3	Why EV-TOU-5 wins: Most imports use its cheapest	64% 4.1¢ 16.3¢ 32.9¢ 12.5¢ 61¢ 87¢ $0.79
-s4	$1,048/yr	$1,048
-s4	$1,759/yr	$1,759
-s4	$2,424	$2,424
-s4	$2,458/yr	$2,458
-s4	$4,084	$4,084
-s4	$4,882	$4,882
-s4	$5,308	$5,308
-s4	$5,843	$5,843
-s4	$6,356	$6,356
-s4	A battery stores cheap energy for use when grid 	365days $3,282 $2,424
-s4	Conclusion: among the three table-rate plans tes	$961 $1,660 $1,474 $2,884
-s4	No — the battery widens EV-TOU-5's lead over EV-	$961 $1,660
-s4	The bill analysis assigns about 4.5% of the gap 	4.5% 3% 17% 1%
-s4	The two methods differ in more than their rates.	$4,901.38 $4,881.73 $19.65
-s4	modeled · table rates · cross-plan ranking analy	13.5kWh 11.5kW $4,901 $2,464
-s5	Holding 1.03 kW across the entire year gives a m	1.03kW 9,023kWh $3,155 $3,194 $39 1.2%
-s5	Large loads run during 4–9pm on-peak: Intervals 	2.5kW 2,606.8kWh 911.0kWh 1,695.9kWh 61¢ 87¢
+s3	Why EV-TOU-5 wins: Most imports use its cheapest	67% 4.1¢ 16.3¢ 32.9¢ 12.5¢ 61¢ 87¢ $0.79
+s4	$1,019/yr	$1,019
+s4	$1,717/yr	$1,717
+s4	$2,009	$2,009
+s4	$2,404/yr	$2,404
+s4	$3,730	$3,730
+s4	$4,413	$4,413
+s4	$5,029	$5,029
+s4	$5,447	$5,447
+s4	$6,048	$6,048
+s4	A battery stores cheap energy for use when grid 	365days $3,964 $2,009 $3,730
+s4	Conclusion: among the three table-rate plans tes	$1,034 $1,721 $1,635 $3,020
+s4	No — the battery widens EV-TOU-5's lead over EV-	$1,034 $1,721
+s4	The bill analysis assigns about 6.3% of the gap 	6.3% 365days 16% 4% 81%
+s4	The two methods differ in more than their rates.	$4,431.21 $4,413.40 $17.81
+s4	modeled · table rates · cross-plan ranking analy	13.5kWh 11.5kW $4,431 $2,406
+s5	Holding 1.00 kW across the entire year gives a m	1.00kW 8,760kWh $3,060 $3,086 $26 0.8% $47 $21
+s5	Large loads run during 4–9pm on-peak: Intervals 	2.5kW 2,236.0kWh 516.2kWh 1,719.8kWh 61¢ 87¢
 s5	Midday exports earn little. Since the 2026 TOU c	10.4¢ 51¢ 87¢
-s5	On-peak grid imports fall 78% with one Powerwall	78% 874kWh 92% 330kWh 2.5kW
-s5	Other off-peak hours: The detector finds 1,395.4	1,395.4kWh
-s5	Super off-peak accounts for 64% of imports, off-	64% 19% 17% 17% 42%
-s5	The 4–9pm on-peak window takes 17% of imported k	17% 42%
-s5	The annual cost is not an amount this analysis s	$323 $289
-s5	The gate selects nights by measured power. It do	0.14kW 0.84kW
-s5	The left axis shows measured imports and physica	$289.60 $488.15
-s5	The meter's 1am to 5am import floor has a median	1.03kW 8,760hours 9,023kWh $3,155
-s5	The owner identifies the main floor as intention	$323 $289
-s5	The quiet-night floor is 1.03 kW median, with a 	1.03kW 0.82kW 1.36kW 2kW 88.2%
+s5	On-peak grid imports fall 84% with one Powerwall	84% 577kWh 95% 176kWh 2.5kW
+s5	Other off-peak hours: The detector finds 1,054.1	1,054.1kWh
+s5	Super off-peak accounts for 67% of imports, off-	67% 17% 16% 16% 40%
+s5	The 4–9pm on-peak window takes 16% of imported k	16% 40%
+s5	The annual cost is not an amount this analysis s	$323 $283
+s5	The gate selects nights by measured power. It do	0.14kW 0.73kW
+s5	The left axis shows measured imports and physica	$289.60 $481.24
+s5	The meter's 1am to 5am import floor has a median	1.00kW 8,760hours 8,760kWh $3,060
+s5	The owner identifies the main floor as intention	$323 $283
+s5	The quiet-night floor is 1.00 kW median, with a 	1.00kW 0.76kW 1.14kW 2kW 87.1%
 s5	The summer battery chart combines a hypothetical	12.5¢ 51¢
-s5	These annual values extrapolate four overnight h	8,760hours $86
-s5	Whole-home evening grid imports: summer evenings	3kW 4kW 25% $479
-s6	$1,057	$1,057
-s6	$1,233	$1,233
-s6	$1,248	$1,248
-s6	$1,410	$1,410
-s6	$1,680	$1,680
-s6	$1,714.12	$1,714.12
-s6	$1,718/yr · 3,156 kWh served	$1,718 3,156kWh
-s6	$1,952/yr · 3,778 kWh	$1,952 3,778kWh
-s6	$1,964	$1,964
-s6	$10,579	$10,579
-s6	$103	$103
-s6	$108	$108
-s6	$13	$13
-s6	$14,561	$14,561
-s6	$162	$162
-s6	$17	$17
-s6	$170	$170
-s6	$18,462	$18,462
-s6	$2	$2
-s6	$2,012	$2,012
-s6	$2,054	$2,054
-s6	$2,056	$2,056
-s6	$2,064/yr · 3,695 kWh	$2,064 3,695kWh
-s6	$2,084	$2,084
-s6	$2,296/yr · 4,336 kWh	$2,296 4,336kWh
-s6	$2,327/yr · 4,720 kWh · 1.01 cycles/day	$2,327 4,720kWh
-s6	$2,378	$2,378
-s6	$2,457	$2,457
-s6	$2,463	$2,463
-s6	$2,464	$2,464
-s6	$2,464/yr · 4,710 kWh · 1.01 cycles/day	$2,464 4,710kWh
-s6	$2,490	$2,490
-s6	$2,535.18	$2,535.18
-s6	$2,543.47	$2,543.47
-s6	$2,554	$2,554
-s6	$2,570	$2,570
-s6	$2,570	$2,570
-s6	$2,594	$2,594
-s6	$2,598	$2,598
-s6	$2,599	$2,599
-s6	$2,599	$2,599
-s6	$2,599	$2,599
-s6	$2,782	$2,782
-s6	$2,793/yr · 5,580 kWh · 0.60 cycles/day	$2,793 5,580kWh
-s6	$2,897	$2,897
-s6	$2,931	$2,931
-s6	$2,933/yr · 5,579 kWh · 0.60 cycles/day	$2,933 5,579kWh
-s6	$2,971	$2,971
-s6	$23	$23
-s6	$23	$23
-s6	$3,018	$3,018
-s6	$3,044	$3,044
-s6	$3,150	$3,150
-s6	$3,512	$3,512
-s6	$4,457	$4,457
-s6	$4,490	$4,490
-s6	$42	$42
-s6	$437	$437
+s5	These annual values extrapolate four overnight h	8,760hours $85
+s5	Whole-home evening grid imports: summer evenings	3kW 4kW 25% $482
+s6	$1	$1
+s6	$1,055	$1,055
+s6	$1,219	$1,219
+s6	$1,224	$1,224
+s6	$1,377	$1,377
+s6	$1,629	$1,629
+s6	$1,660/yr · 3,067 kWh served	$1,660 3,067kWh
+s6	$1,740.25	$1,740.25
+s6	$1,888/yr · 3,673 kWh	$1,888 3,673kWh
+s6	$1,895/yr · 3,449 kWh	$1,895 3,449kWh
+s6	$1,896	$1,896
+s6	$1,930	$1,930
+s6	$10,357	$10,357
+s6	$102	$102
+s6	$107	$107
+s6	$14	$14
+s6	$14,305	$14,305
+s6	$159	$159
+s6	$166	$166
+s6	$18,075	$18,075
+s6	$2,015	$2,015
+s6	$2,018	$2,018
+s6	$2,048	$2,048
+s6	$2,125/yr · 4,072 kWh	$2,125 4,072kWh
+s6	$2,266/yr · 4,642 kWh · 0.99 cycles/day	$2,266 4,642kWh
+s6	$2,338	$2,338
+s6	$2,405	$2,405
+s6	$2,406	$2,406
+s6	$2,406/yr · 4,629 kWh · 0.99 cycles/day	$2,406 4,629kWh
+s6	$2,420	$2,420
+s6	$2,438	$2,438
+s6	$2,478.57	$2,478.57
+s6	$2,487.48	$2,487.48
+s6	$2,502	$2,502
+s6	$2,539	$2,539
+s6	$2,555	$2,555
+s6	$2,585	$2,585
+s6	$2,588	$2,588
+s6	$2,589	$2,589
+s6	$2,589	$2,589
+s6	$2,589	$2,589
+s6	$2,629/yr · 5,359 kWh · 0.57 cycles/day	$2,629 5,359kWh
+s6	$2,684	$2,684
+s6	$2,757	$2,757
+s6	$2,773	$2,773
+s6	$2,773/yr · 5,358 kWh · 0.57 cycles/day	$2,773 5,358kWh
+s6	$2,789	$2,789
+s6	$2,810	$2,810
+s6	$2,823	$2,823
+s6	$27	$27
+s6	$3	$3
+s6	$3,157	$3,157
+s6	$3,517	$3,517
+s6	$36	$36
+s6	$4	$4
+s6	$4,431	$4,431
+s6	$4,482	$4,482
+s6	$456	$456
 s6	$474	$474
 s6	$5	$5
-s6	$5	$5
-s6	$5,498	$5,498
-s6	$53	$53
-s6	$601	$601
-s6	$7,836	$7,836
-s6	$71	$71
-s6	$742	$742
-s6	$762	$762
-s6	$785	$785
-s6	$79.47 (3.2% of its own saving)	$79.47 3.2%
-s6	$8,344	$8,344
-s6	$8.29 (0.3% of its own saving)	$8.29 0.3%
-s6	$829.35 (48.4% of its own saving)	$829.35 48.4%
-s6	$9	$9
+s6	$5,509	$5,509
+s6	$54	$54
+s6	$598	$598
+s6	$6	$6
+s6	$65	$65
+s6	$7,822	$7,822
+s6	$743	$743
+s6	$747.23 (42.9% of its own saving)	$747.23 42.9%
+s6	$774	$774
+s6	$796	$796
+s6	$8	$8
+s6	$8,197	$8,197
+s6	$8.91 (0.4% of its own saving)	$8.91 0.4%
+s6	$81.48 (3.4% of its own saving)	$81.48 3.4%
 s6	$92	$92
-s6	*2026 estimated installed prices; get quotes. Wh	82kWh 45kWh
+s6	*2026 estimated installed prices; get quotes. Wh	81kWh 45kWh
 s6	*The cost estimate follows a straight line betwe	$14,500 13.5kWh $20,400 27kWh 11.5kW $437 $8,600
 s6	1 × PW3 (13.5 kWh)	13.5kWh
 s6	10 kWh	10kWh
-s6	10.0 yr	10.0yr
+s6	10.1 yr	10.1yr
 s6	13.5 kWh — 1× Powerwall 3 (modeled)	13.5kWh
 s6	15 kWh	15kWh
 s6	20 kWh — the knee	20kWh
@@ -12727,71 +12932,69 @@ s6	30 kWh	30kWh
 s6	35 kWh	35kWh
 s6	40 kWh	40kWh
 s6	5 kWh	5kWh
-s6	5.9 yr	5.9yr
-s6	5.9 yr	5.9yr
+s6	6.0 yr	6.0yr
 s6	6.1 yr	6.1yr
 s6	6.2 yr	6.2yr
-s6	6.2 yr	6.2yr
-s6	6.2 yr	6.2yr
 s6	6.3 yr	6.3yr
-s6	6.7 yr	6.7yr
+s6	6.3 yr	6.3yr
+s6	6.4 yr	6.4yr
+s6	6.5 yr	6.5yr
 s6	6.8 yr	6.8yr
-s6	7.0 yr	7.0yr
-s6	7.3 yr	7.3yr
+s6	7.1 yr	7.1yr
+s6	7.4 yr	7.4yr
 s6	7.5 yr	7.5yr
 s6	7.8 yr	7.8yr
 s6	7.9 yr	7.9yr
-s6	8.3 yr	8.3yr
-s6	8.6 yr	8.6yr
-s6	8.6 yr	8.6yr
-s6	8.7 yr	8.7yr
+s6	8.4 yr	8.4yr
+s6	8.5 yr	8.5yr
+s6	8.8 yr	8.8yr
+s6	8.8 yr	8.8yr
+s6	9.2 yr	9.2yr
 s6	9.2 yr	9.2yr
 s6	A household enrolls through one of the roughly 1	$97 $213 50.0% 60.0%
-s6	A stored kWh costs 11.7¢ from midday solar surpl	11.7¢ 14.0¢ 61¢ 87¢ 51¢
-s6	All 674.2 kWh stored from solar comes from midda	674.2kWh 100.0% 11.7¢ 46.2¢ 49.8¢ 51.3¢ 55.3¢ 51.1¢ 51.9¢
+s6	A stored kWh costs 11.8¢ from midday solar surpl	11.8¢ 14.0¢ 61¢ 87¢ 51¢
+s6	All 623.4 kWh stored from solar comes from midda	623.4kWh 100.0% 11.8¢ 46.2¢ 49.8¢ 51.3¢ 55.3¢ 51.1¢ 51.9¢
 s6	All policies charge from eligible solar surplus 	11.5kW 90% 5kW 8kW
 s6	Ask the installer to check simultaneous EV and b	16.5kW 11.5kW 5kW 11.5kW
-s6	Before the EV change, elasticity is 0.45 for ene	10kW 15kW
-s6	Compare hardware after the free schedule change.	$2,464 $1,718
+s6	Before the EV change, elasticity is 0.43 for ene	10kW 15kW
+s6	Compare hardware after the free schedule change.	$2,406 $1,660
 s6	Elasticity measures the percent change in saving	13.5kWh 11.5kW
 s6	Essentials (~17 kWh/d)	17kWh
 s6	Event-aware pre-staging raises net VPP revenue t	$169.79 50.0% 20% $138.52 $31.27 22.6% $127.26 $176.96 181.12kWh 235.65kWh 54.53kWh 30.1% $11.26 $7.17 $18.43 $49.70
-s6	Every row uses a repeatable annual charge cycle.	90%
-s6	Five of 365 days lack a matching prior day: day 	365days $28.22 $829.35
+s6	Five of 365 days lack a matching prior day: day 	365days $30.87 $747.23
 s6	Home storage; 13.5 kWh	13.5kWh
 s6	Home storage; 27 kWh	27kWh
-s6	House minus EV (~46 kWh/d)	46kWh
+s6	House minus EV (~44 kWh/d)	44kWh
 s6	No battery is installed. These cases estimate pu	10.05kW 9.45kW
 s6	PW3 + Expansion (27 kWh)	27kWh
-s6	Past 27 kWh after the EV change, extra capacity 	27kWh 40kWh 5,176.55kWh $2,599.10
-s6	Payback sensitivity (tornado) modeled : around t	5.9yr 2.5yr 2.0yr
-s6	Perfect information separates forecast error fro	$2,535.18 $8.29 $821.06 $8.29
+s6	Past 27 kWh after the EV change, extra capacity 	27kWh 40kWh 5,135.88kWh $2,589.18
+s6	Payback sensitivity (tornado) modeled : around t	6.0yr 2.7yr 2.1yr
+s6	Perfect information separates forecast error fro	$2,478.57 $8.91 $738.32 $8.91
 s6	Portable battery only; 0.8 kW output	0.8kW
 s6	Pre-staging leaves 23 of 46 hours below the deli	46hours
 s6	Published DSGS settlements supply the $/kW payme	$150 $350
-s6	Summer off-peak buckets settle as net exports an	3.1%
-s6	Tesla Powerwall 3 (PW3) : 11.5 kW discharge capa	11.5kW 10yr 15yr $1,500 $270
+s6	Tesla Powerwall 3 (PW3) : 11.5 kW discharge capa	11.5kW 10yr 15yr $1,500 $252
 s6	The 30% federal credit expired December 31, 2025	30%
 s6	The DSGS backtest models one revenue route; curr	$50 $115
 s6	The assumed, uncited 20% reserve applies only du	20% 0%
-s6	The battery model withholds service from every i	2.5kW 2,548.2kWh 1,707.5kWh 840.7kWh
+s6	The battery model withholds service from every i	2.5kW 2,093.6kWh 1,367.1kWh 726.4kWh
 s6	The battery model withholds service from interva	2.5kW
 s6	The combined event calendar gives $138.52 net, b	$138.52 $127.26 $138.52 181.12kWh $11.26 0% $197.70 240.04kWh
 s6	The comparison fixes capacity at 13.5 kWh, disch	13.5kWh 11.5kW 5kW 90%
 s6	The district-based exposure estimate is 1–2.5 ou	$25 $100 $25 $250 1hours $25 2.5hours $100
-s6	The home imports 8,521 kWh/yr outside super-off-	8,521kWh 5,972kWh 1,950kWh 4,022kWh 13.5kWh 4,710kWh 27kWh 5,579kWh
+s6	The home imports 7,658 kWh/yr outside super-off-	7,658kWh 5,564kWh 1,929kWh 3,635kWh 13.5kWh 4,629kWh 27kWh 5,358kWh
 s6	The hypothetical battery models $97–$213 over th	$97 $213
-s6	The knee, the first capacity increment that no l	10yr 20kWh $437 10yr 20kWh 10.3yr 19.3yr 15kWh 13.5kWh 15kWh 27kWh
+s6	The knee, the first capacity increment that no l	10yr 20kWh $437 10yr 20kWh 12.0yr 16.2yr 15kWh 13.5kWh 15kWh 27kWh
 s6	The model records a delivered cost for each stor	12.5¢ 14.0¢
-s6	The modeled policy captures 96.9% of the maximum	96.9% $79.47 3.2% $2,464
-s6	The optimizer excludes the daily fixed charge be	$5.9 $0.000001
-s6	The price-aware policy tests both charging and d	$138 27kWh
-s6	The purchase comparison uses the battery added a	$2,378 $14,500
+s6	The modeled policy captures 96.7% of the maximum	96.7% $81.48 3.4% $2,406
+s6	The optimizer excludes the daily fixed charge be	$1.6 $0.000001
+s6	The price-aware policy tests both charging and d	$140 27kWh
+s6	The purchase comparison uses the battery added a	$2,339 $14,500
 s6	The sizing sweep tests capacity from 5–40 kWh at	5kWh 40kWh 11.5kW 5kW 15kW 13.5kWh
-s6	The tested day-ahead forecast schedule saves les	0.67kWh 1.18kWh
+s6	The tested day-ahead forecast schedule saves les	0.64kWh 1.15kWh
 s6	The threshold is an assumption about the load. A	$14,500
 s6	With 20% reserve, the combined calendar misses 2	20% 52.2% 0% 37.0% 1kWh 2hours 16days
-s6	analysis/rates.py prices the energy given up dur	10.6¢ 7.6¢ 90% 11.7¢
+s6	analysis/rates.py prices the energy given up dur	10.6¢ 7.6¢ 90% 11.8¢
 s6	~$0	$0
 s6	~$0	$0
 s6	~$0	$0
@@ -12800,95 +13003,95 @@ s6	~$14,500	$14,500
 s6	~$20,400	$20,400
 s6	~$8,500	$8,500
 s7	+ DSGS VPP revenue $97–$213 across 14 aggregatio	$97 $213
-s7	+$0.61	$0.61
-s7	+$136.25	$136.25
-s7	+$16.49	$16.49
-s7	+$17.62	$17.62
-s7	+$208.55	$208.55
-s7	+$21.84	$21.84
-s7	+$60.31	$60.31
-s7	+$75.99	$75.99
-s7	+$79.27	$79.27
-s7	A separate Monte Carlo over escalation, fade and	5.7yr $750
-s7	A seven-input Monte Carlo varies rate escalation	2.05% 5.5yr 4.8yr 6.5yr 10yr 25yr
-s7	At 800 W, two Stream Ultra X units with panels s	$990.01 $3,907 $897.54 $92.46
-s7	At June 1, 2026 rates, every package owes the sa	$289.60 7.9% 22.2% 26.7% $486.74 $484.12 $485.66
+s7	+$128.27	$128.27
+s7	+$192.04	$192.04
+s7	+$5.21	$5.21
+s7	+$54.60	$54.60
+s7	+$55.76	$55.76
+s7	+$55.82	$55.82
+s7	+$68.26	$68.26
+s7	+$7.95	$7.95
+s7	+$9.31	$9.31
+s7	A separate Monte Carlo over escalation, fade and	5.8yr $750
+s7	A seven-input Monte Carlo varies rate escalation	2.05% 5.6yr 4.9yr 6.6yr 10yr 25yr
+s7	At 800 W, two Stream Ultra X units with panels s	$998.96 $3,907 $903.38 $95.58
+s7	At June 1, 2026 rates, every package owes the sa	$289.60 8.0% 22.6% 28.1% $480.77 $478.90 $480.39
 s7	Backup: sized for essentials + partial house. En	14days
-s7	Battery-alone payback after the free change is a	6.1yr $14,500 $2,378 $2,464 5.9yr 8.4yr 5.9yr
-s7	Check the EV schedule first; request a battery q	$1,222
-s7	EV charging discipline: $1,222/yr at 100% compli	$1,222 100% $1,010 80% 80% 2,618kWh 911kWh 1,708kWh 312kWh
-s7	Each figure is a change in the signed annual cre	$97.01 $386.62 $289.60 $777.89 $1,437.06 $1,300.00
+s7	Battery-alone payback after the free change is a	6.2yr $14,500 $2,339 $2,406 6.0yr 8.7yr 6.0yr
+s7	Check the EV schedule first; request a battery q	$813
+s7	EV charging discipline: $813/yr at 100% complian	$813 100% $670 80% 80% 1,883kWh 516kWh 1,367kWh 313kWh
+s7	Each figure is a change in the signed annual cre	$121.85 $411.45 $289.60 $766.13 $1,408.07 $1,278.73
 s7	Free schedule change · $0	$0
 s7	Home storage · one Powerwall 3 · estimated $14,5	$14,500
 s7	Home-storage expansion · 27 kWh total · estimate	27kWh $20,400
-s7	Modeled annual balance before settlement at cons	$1,302 $4,901 $3,282
-s7	Modeled annual balance before settlement at cons	$3,679 $4,901 $3,282
-s7	Moving an assumed 25% of 4–9pm house load adds a	25% $479 $1,701 50% $2,181
-s7	Moving on-peak one hour later raises the modeled	$136.25 $522.93 $1,397.83
-s7	One Powerwall 3 then adds $2,378/yr, for about 6	$2,378 6.1yr 10yr $218 27yr
-s7	Saves ~$218/yr more than MID in the integrated p	$218 $3,818 $3,600 27yr $5,900
+s7	Modeled annual balance before settlement at cons	$1,279 $4,431 $3,964
+s7	Modeled annual balance before settlement at cons	$3,618 $4,431 $3,964 365days
+s7	Moving an assumed 25% of 4–9pm house load adds a	25% $482 $1,295 50% $1,777
+s7	Moving on-peak one hour later raises the modeled	$128.27 $513.68 $1,401.65
+s7	One Powerwall 3 then adds $2,339/yr, for about 6	$2,339 6.2yr 10yr $250 24yr
+s7	Saves ~$250/yr more than MID in the integrated p	$250 $3,402 $3,152 24yr $5,900
 s7	Site limit. The 60 A battery breaker is 45 A ove	120%
-s7	The $5,900 increment mainly adds outage enduranc	$5,900 $218
-s7	The audited year's fixed charge was $264.10/yr, 	$264.10 8.05% $3,282 $50.67 $213.43 $479.76 14.62%
-s7	The free EV-charging fix is worth a modeled $1,2	$1,222 $2,378 6.1yr
-s7	The free-change and home-storage cases below ret	$3,282 $274 365days
-s7	The integrated simulation saves about $3,600/yr 	$3,600 $1,222 $2,378
+s7	The $5,900 increment mainly adds outage enduranc	$5,900 $250
+s7	The audited year's fixed charge was $289.60/yr, 	$289.60 7.31% $3,964 $0.00 $289.60 $464.29 11.71%
+s7	The free EV-charging fix is worth a modeled $813	$813 $2,339 6.2yr
+s7	The free-change and home-storage cases below ret	$3,964 $330 365days
+s7	The integrated simulation saves about $3,150/yr 	$3,150 $813 $2,339
 s7	The rate-escalation sensitivity keeps TOU window	0.54kWh
-s7	These results depend on the model and input rang	99.94% 10yr $8,853 4% $5,494 7%
-s7	Together these charges equal 21.1% / 59.4% / 71.	21.1% 59.4% 71.6%
-s7	−$0.81	$0.81
-s7	−$1,397.83	$1,397.83
-s7	−$1,603.23	$1,603.23
-s7	−$223.02	$223.02
-s7	−$500.48	$500.48
-s7	−$522.93	$522.93
-s7	−$6.97	$6.97
+s7	These results depend on the model and input rang	99.94% 10yr $8,413 4% $5,103 7%
+s7	Together these charges equal 21.3% / 60.1% / 74.	21.3% 60.1% 74.8%
+s7	−$0.08	$0.08
+s7	−$1,401.65	$1,401.65
+s7	−$1,537.16	$1,537.16
+s7	−$1.08	$1.08
+s7	−$203.77	$203.77
+s7	−$499.16	$499.16
+s7	−$513.68	$513.68
 s8	Added production differs from existing exports. 	61¢ 87¢
-s8	At June 1, 2026 rates, the model values this hom	$2,106.33 $2,458.39
+s8	At June 1, 2026 rates, the model values this hom	$2,092.69 $2,439.65
 s8	Both export-value endpoints use the hour-of-day 	7.6¢ 10.4¢ 10.6¢
-s8	Defer rooftop expansion pending connection, sett	60% $2,106 $2,458
+s8	Defer rooftop expansion pending connection, sett	60% $2,093 $2,440
 s8	Expansion may become useful if overnight demand 	60kWh 100kWh 10¢
 s8	For larger additions, SC 9(b) offers separate in	4.7¢
-s8	Keep healthy panels and microinverters unless fa	$2,106 $2,458
+s8	Keep healthy panels and microinverters unless fa	$2,093 $2,440
 s8	More panels: Defer purchase pending connection, 	63%
-s8	One more kW of panels earns about $481/yr modele	$481 1,638kWh 16%
+s8	One more kW of panels earns about $484/yr modele	$484 1,651kWh 16%
 s8	Remaining headroom under the tariff's expansion 	1kW
-s8	Repowering has no demonstrated economic case her	1,642kWh
+s8	Repowering has no demonstrated economic case her	1,653kWh
 s8	Screen conventional rooftop additions against th	1kW 10% 1kW
 s8	Since the 2026 TOU change, a midday exported kWh	7.6¢ 10.6¢
 s8	The archived microinverter sample shows no susta	9.45kW
 s8	The existing array exports 60% of its production	60%
-s8	The model prices exports hour by hour. An export	22.9¢ 25.7¢
-s8	The range reflects when this array exports: 64.6	64.6% 29.5% 46¢ 50¢ 5.9% 56¢ 85¢
+s8	The model prices exports hour by hour. An export	22.7¢ 25.5¢
+s8	The range reflects when this array exports: 64.9	64.9% 29.4% 46¢ 50¢ 5.7% 56¢ 85¢
 s8	This home's original interconnected capacity is 	1kW
-s8	Those exports total 9,964 kWh/yr. Most of those 	9,964kWh 63%
-s9	563 EV charging sessions detected; a quiet-night	9,023kWh $3,155
+s8	Those exports total 9,974 kWh/yr. Most of those 	9,974kWh 63%
+s9	561 EV charging sessions detected; a quiet-night	8,760kWh $3,060
 s9	An archived Wall Connector record provides a sho	20days 94.6% 7%
 s9	An archived record compares 708.9 kWh from the w	708.9kWh 706.1kWh 99.6% 2.4kWh
-s9	Both figures are compliance scenarios. The model	2,618.4kWh 16.5hours 1,433.6kWh 12hours 33.6kWh 24hours 50.9kWh
+s9	Both figures are compliance scenarios. The model	1,883.3kWh 17.5hours 1,077.7kWh 12hours 21.2kWh 24hours
 s9	Collected production and weather history needs a	0.15%
-s9	Driving those miles at the US on-road fleet aver	$4.65 $6,756 $3,191 $1,742 $4,429
+s9	Driving those miles at the US on-road fleet aver	$4.65 $6,756 $3,612 $1,730 $4,442
 s9	EV detection finds 1,253 kWh across 50 sessions 	1,253kWh
-s9	EV-TOU-5 wins this separate on-peak-only, interv	$1.16 $6,757 $3,202
-s9	Low-import days measured selection : 11 days wit	11days 19.5kWh 63.5kWh
+s9	EV-TOU-5 wins this separate on-peak-only, interv	$1.16 $6,319 $2,785
+s9	Low-import days measured selection : 14 days wit	14days 15.8kWh 63.6kWh
 s9	No aligned 2024 hourly shape is available to che	470kWh 26kWh 30kWh 480kWh
 s9	Representative-year caveat measured : Jan–Jun wh	10.8% 12,534kWh
 s9	Supercharging shift estimated : 1,300 kWh/yr sup	1,300kWh $0.45 12.5¢ 32.5¢ $423
-s9	Tesla Charge Stats covers August 2025 to July 20	12,828kWh 13,806kWh
-s9	The 80% figure is one seeded draw; it is not an 	80% 2,116.0kWh 25% 777.9kWh
+s9	Tesla Charge Stats covers August 2025 to July 20	12,828kWh 13,723kWh
+s9	The 80% figure is one seeded draw; it is not an 	80% 1,507.1kWh 25% 779.8kWh
 s9	The app records 612 home sessions in its own win	5.8% 14,298kWh 1,300kWh 9%
 s9	The available inputs do not separate weather, so	11.8% 5.2%
-s9	The detector finds 563 charging sessions and 13,	13,806kWh 81% 11,188kWh 911kWh 1,708kWh 312kWh
-s9	The full case takes 911.0 kWh from on-peak, 312.	911.0kWh 312.1kWh 1,395.4kWh 34.8% 11.9% 53.3% 2,618.4kWh 2,453.4kWh 165.0kWh
-s9	The gasoline comparison uses about 34,000 miles 	$3,566 $2,981 13,806kWh $585 1,300kWh $0.45
+s9	The detector finds 561 charging sessions and 13,	13,706kWh 86% 11,822kWh 516kWh 1,367kWh 313kWh
+s9	The full case takes 516.2 kWh from on-peak, 312.	516.2kWh 312.9kWh 1,054.1kWh 27.4% 16.6% 56.0% 1,883.3kWh 1,821.0kWh 62.3kWh
+s9	The gasoline comparison uses about 34,000 miles 	$3,145 $2,560 13,706kWh $585 1,300kWh $0.45
 s9	The household uses two EVs and no internal-combu	99% 81%
-s9	The model moves that energy into actual super-of	$1,222 $1,010 80%
+s9	The model moves that energy into actual super-of	$813 $670 80%
 s9	The model uses saved SAM load and derived produc	32days 29days 491kWh 5kWh
 s9	The reproducible refit gives three estimates: OL	1.76% 1.33% 1.48% 1.3% 1.8%
 s9	The true panel degradation rate is not determine	4.501kWh 1.3% 1.8%
 s9	Those fitted production levels belong to billing	5kWh
 s9	Two modeled load shapes assign most of the print	1,438kWh 32days 1,934kWh 29days 346kWh 987kWh 496kWh
-s9	Weekend timing offers modeled savings modeled : 	1,532kWh $415 $829
+s9	Weekend timing offers modeled savings modeled : 	1,539kWh $420 $837
 s9	data/weather_results.json records archived daily	1,740kWh
 """
 
@@ -13298,7 +13501,9 @@ _FIGURE_SECTION_SOURCES_321 = {
            "behavior_rebuild.json": "the free-change scenarios the packages start from",
            "battery_dispatch_policies.json": "the integrated shift-then-battery runs",
            "perfect_foresight_dispatch.json": "the dispatch-policy difference",
-           "dsgs_vpp_backtest.json": "the program-revenue range"},
+           "dsgs_vpp_backtest.json": "the program-revenue range",
+           "tou_audit_summary.json": "the changeover residual tou_audit.py leaves on the "
+                                     "enclosing statement"},
     "s8": {"marginal_capacity_value.json": "the per-added-kW production and value",
            "nem3_grandfathering.json": "the NEM 2.0 status value range"},
     "s12": {"lifetime_payback.json": "the current blended value per kWh"},
@@ -13385,20 +13590,20 @@ def _resilience_range_321():
 # (section, figure) -> (what it is, expected figure computed from artifacts).
 _FIGURE_PINS_321 = {
     # §5 and the Monday appendix: on-peak imports with a battery
-    ("s5", "874kWh"): ("on-peak imports with one battery", lambda: (
+    ("s5", "577kWh"): ("on-peak imports with one battery", lambda: (
         f"{_data_321('battery_dispatch_policies.json')['pw3']['onpeak_after_published']:,}kWh")),
-    ("s5", "330kWh"): ("on-peak imports with the expansion", lambda: (
+    ("s5", "176kWh"): ("on-peak imports with the expansion", lambda: (
         f"{_data_321('battery_dispatch_policies.json')['pw3x']['onpeak_after_published']:,}kWh")),
-    ("s5", "78%"): ("the on-peak import cut with one battery", lambda: _onpeak_cut_321("pw3")),
-    ("s5", "92%"): ("the on-peak import cut with the expansion", lambda: _onpeak_cut_321("pw3x")),
-    ("s15", "874kWh"): ("on-peak imports with one battery", lambda: (
+    ("s5", "84%"): ("the on-peak import cut with one battery", lambda: _onpeak_cut_321("pw3")),
+    ("s5", "95%"): ("the on-peak import cut with the expansion", lambda: _onpeak_cut_321("pw3x")),
+    ("s15", "577kWh"): ("on-peak imports with one battery", lambda: (
         f"{_data_321('battery_dispatch_policies.json')['pw3']['onpeak_after_published']:,}kWh")),
     # §9: the weekend shift
-    ("s9", "$415"): ("the half-shift weekend saving", lambda: (
+    ("s9", "$420"): ("the half-shift weekend saving", lambda: (
         f"${_data_321('extended_results.json')['weekend_sop']['value_if_half_shifts_yr']:,}")),
-    ("s9", "$829"): ("the full-shift weekend saving", lambda: (
+    ("s9", "$837"): ("the full-shift weekend saving", lambda: (
         f"${_data_321('extended_results.json')['weekend_sop']['value_if_all_shifts_yr']:,}")),
-    ("s9", "1,532kWh"): ("weekend house load outside super-off-peak", lambda: (
+    ("s9", "1,539kWh"): ("weekend house load outside super-off-peak", lambda: (
         f"{_data_321('extended_results.json')['weekend_sop']['weekend_house_kwh_outside_sop']:,}kWh")),
     ("s9", "1,740kWh"): ("the archived cooling estimate, to the nearest 10 kWh", lambda: (
         f"{round(_data_321('weather_results.json')['annual_cooling_kwh'], -1):,}kWh")),
@@ -13406,15 +13611,15 @@ _FIGURE_PINS_321 = {
                        lambda: (lambda g: f"{round((g['decomposition']['consumption_term_kwh'] + g['decomposition_identifiability_robustness_check']['consumption_term_kwh_this_scenario']) / 2, -1):.0f}kWh")(
                            _data_321("gross_import_decomposition.json"))),
     # shares of the measured flows (report_data.json period_split)
-    ("s3", "64%"): ("super-off-peak share of imports", lambda: f"{_flow_share_321('imp', 'sop'):.0f}%"),
-    ("s5", "64%"): ("super-off-peak share of imports", lambda: f"{_flow_share_321('imp', 'sop'):.0f}%"),
+    ("s3", "67%"): ("super-off-peak share of imports", lambda: f"{_flow_share_321('imp', 'sop'):.0f}%"),
+    ("s5", "67%"): ("super-off-peak share of imports", lambda: f"{_flow_share_321('imp', 'sop'):.0f}%"),
     # §8's export split is the hour-of-day profiles split by rates.period(),
     # the derivation case_s8_export_period_split_matches_the_profiles owns
-    ("s8", "64.6%"): ("super-off-peak share of exports",
+    ("s8", "64.9%"): ("super-off-peak share of exports",
                       lambda: f"{_export_period_shares()[0]['sop'] * 100:.1f}%"),
-    ("s8", "29.5%"): ("off-peak share of exports",
+    ("s8", "29.4%"): ("off-peak share of exports",
                       lambda: f"{_export_period_shares()[0]['off'] * 100:.1f}%"),
-    ("s8", "5.9%"): ("on-peak share of exports",
+    ("s8", "5.7%"): ("on-peak share of exports",
                      lambda: f"{_export_period_shares()[0]['on'] * 100:.1f}%"),
     # rates.py, the canonical rate module
     ("s3", "2.1¢"): ("the non-bypassable charge", lambda: _cents_321(_rates_321().NBC)),
@@ -13456,10 +13661,10 @@ _FIGURE_PINS_321 = {
     ("s6", "51.9¢"): ("the winter off-peak all-in import rate",
                       lambda: _cents_321(_rates_321().allin("W", "off"))),
     # §6: dispatch comparisons
-    ("s6", "48.4%"): ("the day-ahead shortfall as a share of its own saving", lambda: (
+    ("s6", "42.9%"): ("the day-ahead shortfall as a share of its own saving", lambda: (
         lambda ps: f"{ps['remaining_gap_day_ahead_to_perfect_usd'] / ps['day_ahead_save_usd'] * 100:.1f}%")(
             _data_321("perfect_foresight_dispatch.json")["purchasing_statement"])),
-    ("s6", "96.9%"): ("the published policy's share of the optimum", lambda: (
+    ("s6", "96.7%"): ("the published policy's share of the optimum", lambda: (
         lambda ps: f"{ps['published_save_usd'] / ps['perfect_foresight_save_usd'] * 100:.1f}%")(
             _data_321("perfect_foresight_dispatch.json")["purchasing_statement"])),
     ("s6", "$18.43"): ("the opportunity-cost change with pre-staging", lambda: (
@@ -13476,22 +13681,22 @@ _FIGURE_PINS_321 = {
     ("s7", "$5,900"): ("the expansion's added cost", lambda: (
         lambda pk: f"${pk['HIGH']['cost'] - pk['MID']['cost']:,}")(
             _data_321("package_results.json")["packages"])),
-    ("s7", "27yr"): ("the expansion's marginal payback", lambda: (
+    ("s7", "24yr"): ("the expansion's marginal payback", lambda: (
         lambda pk: f"{(pk['HIGH']['cost'] - pk['MID']['cost']) / pk['HIGH']['marginal_vs_mid_yr']:.0f}yr")(
             _data_321("package_results.json")["packages"])),
-    ("s0", "27yr"): ("the expansion's marginal payback", lambda: (
+    ("s0", "24yr"): ("the expansion's marginal payback", lambda: (
         lambda pk: f"{(pk['HIGH']['cost'] - pk['MID']['cost']) / pk['HIGH']['marginal_vs_mid_yr']:.0f}yr")(
             _data_321("package_results.json")["packages"])),
     # §1 and §2: the energy balance
-    ("s1", "29,914kWh"): ("imports plus production minus exports", lambda: (
+    ("s1", "29,701kWh"): ("imports plus production minus exports", lambda: (
         lambda t: f"{t['imp'] + _production_kwh_321() - t['exp']:,}kWh")(
             _data_321("report_data.json")["totals"])),
-    ("s2", "29,914kWh"): ("imports plus production minus exports", lambda: (
+    ("s2", "29,701kWh"): ("imports plus production minus exports", lambda: (
         lambda t: f"{t['imp'] + _production_kwh_321() - t['exp']:,}kWh")(
             _data_321("report_data.json")["totals"])),
-    ("s1", "13,800kWh"): ("detected EV charging, to the nearest 100 kWh", lambda: (
+    ("s1", "13,700kWh"): ("detected EV charging, to the nearest 100 kWh", lambda: (
         f"{round(_data_321('behavior_rebuild.json')['detection']['ev_kwh_total'], -2):,.0f}kWh")),
-    ("s2", "6.5MWh"): ("production less exports", lambda: (
+    ("s2", "6.6MWh"): ("production less exports", lambda: (
         f"{(_production_kwh_321() - _data_321('report_data.json')['totals']['exp']) / 1000:.1f}MWh")),
     ("s2", "10.0MWh"): ("exports", lambda: (
         f"{_data_321('report_data.json')['totals']['exp'] / 1000:.1f}MWh")),
@@ -13499,54 +13704,48 @@ _FIGURE_PINS_321 = {
     ("s3", "$300"): ("the bundled-generation difference, to the nearest $100", lambda: (
         lambda rt: f"${round(int(rt.resolve_token('BEST_PLAN_ANNUAL_CCA').strip('$').replace(',', '')) - int(rt.resolve_token('BEST_PLAN_ANNUAL_BUNDLED').strip('$').replace(',', '')), -2):,}")(
             __import__("report_tokens"))),
-    ("s4", "$2,884"): ("EV-TOU-5's lead over TOU-ELEC with the battery", lambda: (
+    ("s4", "$3,020"): ("EV-TOU-5's lead over TOU-ELEC with the battery", lambda: (
         lambda pl: f"${pl['TOU-ELEC']['with_battery'] - pl['EV-TOU-5']['with_battery']:,}")(
             _data_321("battery_plan_matrix.json")["plans"])),
-    ("s4", "4.5%"): ("the rate-date share of the model gap",
+    ("s4", "6.3%"): ("the rate-date share of the model gap",
                      lambda: f"{_vintage_share_321('total_vintage_effect'):.1f}%"),
-    ("s4", "17%"): ("the billed-versus-modeled generation difference, with its delivery and "
+    ("s4", "16%"): ("the billed-versus-modeled generation difference, with its delivery and "
                     "PCIA netting term, as a share of the model gap; a measured difference "
                     "whose cause the artifact does not isolate",
                     lambda: f"{_vintage_share_321('generation_tou_window_effect'):.0f}%"),
-    ("s4", "3%"): ("the pricing-window share of the model gap",
-                   lambda: f"{_vintage_share_321('window_effect'):.0f}%"),
     # §10: each term of the model-to-bill difference as a share of it
-    ("s10", "3.3%"): ("the pricing-window share of the model gap",
-                      lambda: f"{_vintage_share_321('window_effect'):.1f}%"),
-    ("s10", "16.9%"): ("the billed-versus-modeled generation difference, with its delivery "
+    ("s10", "16.4%"): ("the billed-versus-modeled generation difference, with its delivery "
                        "and PCIA netting term, as a share of the model gap",
                        lambda: f"{_vintage_share_321('generation_tou_window_effect'):.1f}%"),
-    ("s10", "0.8%"): ("the Clean Impact Plus adder as a share of the model gap",
+    ("s10", "2.8%"): ("the Clean Impact Plus adder as a share of the model gap",
                       lambda: f"{_vintage_share_321('cip_adder_usd'):.1f}%"),
-    ("s10", "0.2%"): ("the state surcharge tax as a share of the model gap",
+    ("s10", "0.8%"): ("the state surcharge tax as a share of the model gap",
                       lambda: f"{_vintage_share_321('state_surcharge_tax_usd'):.1f}%"),
-    ("s10", "1.6%"): ("the fixed-charge vintage share of the model gap",
-                      lambda: f"{_vintage_share_321('fixed_charge_vintage_effect'):.1f}%"),
-    ("s10", "2.9%"): ("the delivery-rate vintage share of the model gap",
+    ("s10", "6.3%"): ("the delivery-rate vintage share of the model gap",
                       lambda: f"{_vintage_share_321('delivery_vintage_effect'):.1f}%"),
-    ("s10", "76.3%"): ("the undetermined remainder as a share of the model gap",
+    ("s10", "81.0%"): ("the undetermined remainder as a share of the model gap",
                        lambda: f"{_vintage_share_321('residual_total'):.1f}%"),
     # §10
-    ("s10", "$1,619.16"): ("the modeled total less the billed total", lambda: (
+    ("s10", "$467.08"): ("the modeled total less the billed total", lambda: (
         lambda rp: f"${rp['native_window_total'] - rp['actual_total_sum']:,.2f}")(
             _data_321("reprice_by_vintage.json"))),
-    ("s10", "$4,204"): ("the rounded electric and gas totals added", lambda: (
+    ("s10", "$4,822"): ("the rounded electric and gas totals added", lambda: (
         f"${round(_data_321('reprice_by_vintage.json')['actual_total_sum']) + round(_data_321('all_electric_endgame.json')['reconciliation']['printed_charges_less_modeled_joint_saving']['printed_charges_usd']):,}")),
-    ("s10", "$2.70"): ("printed gas charges per statement therm", lambda: (
+    ("s10", "$2.67"): ("printed gas charges per statement therm", lambda: (
         lambda e: f"${e['reconciliation']['printed_charges_less_modeled_joint_saving']['printed_charges_usd'] / e['gas_end_use_enumeration']['independent_bill_cross_check']['trailing_12_statement_therms']:.2f}")(
             _data_321("all_electric_endgame.json"))),
     ("s10", "$8.15"): ("the adopted monthly fixed charge less the $16 fee it replaces", lambda: (
         f"${_data_321('extended_results.json')['ab205']['bsc_adopted_monthly'] - 16:.2f}")),
-    ("s10", "8,708kWh"): ("November to March imports",
+    ("s10", "7,344kWh"): ("November to March imports",
                           lambda: f"{_months_321('imp', _NOV_TO_MAR_321):,.0f}kWh"),
-    ("s10", "3,645kWh"): ("November to March exports",
+    ("s10", "3,113kWh"): ("November to March exports",
                           lambda: f"{_months_321('exp', _NOV_TO_MAR_321):,.0f}kWh"),
-    ("s10", "$288.00"): ("the water-heater gas saving less the timed electricity increase", lambda: (
+    ("s10", "$252.55"): ("the water-heater gas saving less the timed electricity increase", lambda: (
         lambda w: f"${w['floor_savings_annual_usd'] - w['electric_cost_by_scenario']['central_3.88']['super_off_peak']['electric_cost_increase_usd']:.2f}")(
             _data_321("all_electric_endgame.json")["water_heater_conversion"])),
-    ("s10", "$68.65"): ("the interval saving's gap to the flat estimate", lambda: (
+    ("s10", "$71.39"): ("the interval saving's gap to the flat estimate", lambda: (
         f"${abs(_data_321('all_electric_endgame.json')['reconciliation']['water_heater_vs_extended_results_gas_decomposition']['gap_usd']):.2f}")),
-    ("s10", "$205"): ("the flat midday-timer water-heater estimate", lambda: (
+    ("s10", "$187"): ("the flat midday-timer water-heater estimate", lambda: (
         f"${_data_321('extended_results.json')['gas_decomposition']['hpwh_saving_yr']:,}")),
     ("s10", "$27.87"): ("the largest per-period CEA advantage", lambda: (
         f"${max(-v for v in _cca_period_deltas_321() if v < 0):.2f}")),
@@ -13559,11 +13758,11 @@ _FIGURE_PINS_321 = {
                        lambda: f"${_data_321('lifetime_payback.json')['blended_old_tou']:.2f}"),
     ("s11", "$0.45"): ("the pre-2026 blended value without the March/April window", lambda: (
         f"${_data_321('lifetime_payback.json')['sensitivity_without_march_april_midday']['blended_old_tou']:.2f}")),
-    ("s11", "$23"): ("the margin above the gross cost when the data ends", lambda: (
+    ("s11", "$1,842"): ("the margin above the gross cost when the data ends", lambda: (
         f"${_data_321('lifetime_payback.json')['crossover']['gross']['margin_usd']:,}")),
-    ("s11", "$37,868"): ("cumulative value at the end of the data", lambda: (
+    ("s11", "$39,687"): ("cumulative value at the end of the data", lambda: (
         f"${_data_321('lifetime_payback.json')['crossover']['gross']['cumulative_usd']:,}")),
-    ("s11", "$40,191"): ("cumulative value without the March/April window", lambda: (
+    ("s11", "$41,996"): ("cumulative value without the March/April window", lambda: (
         f"${_data_321('lifetime_payback.json')['sensitivity_without_march_april_midday']['cumulative_usd']:,}")),
     ("s11", "$26,492"): ("the cost net of the 30% credit", lambda: (
         f"${_data_321('lifetime_payback.json')['crossover']['net_itc']['target_usd']:,}")),
@@ -13639,7 +13838,7 @@ _FIGURE_PINS_321.update({
                        "priced cells", lambda: f"{_blended_rise_321():.1f}%"),
     ("s10", "915days"): ("the days of service in the electric bill corpus",
                          lambda: f"{_corpus_days_321():,}days"),
-    ("s13", "71.4kg"): ("avoided carbon the mixed policy gives up against the "
+    ("s13", "42.6kg"): ("avoided carbon the mixed policy gives up against the "
                         "carbon-focused policy", lambda: (lambda pol: (
         f"{pol['B_carbon_min']['co2_avoided_vs_baseline_kg'] - pol['C_union']['co2_avoided_vs_baseline_kg']:.1f}kg"))(
             _data_321("carbon_dispatch_tradeoff.json")["policies"])),
@@ -13654,6 +13853,81 @@ _FIGURE_PINS_321.update({
     ("s6", "9.45kW"): ("the array's AC ceiling", lambda: (
         f"{__import__('report_tokens').resolve_token('AC_CEILING_KW')}kW")),
 })
+
+
+def _production_series_spread_321():
+    """The largest difference between two of the three production series'
+    totals, in percent of the smaller, over the days both series hold."""
+    with open(ROOT / "data" / "threeway_production_validation.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    names = ("pvoutput", "enphase_meter", "meter_derived")
+    worst = 0.0
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            both = [r for r in rows if r[a] not in ("", "nan") and r[b] not in ("", "nan")]
+            ta, tb = sum(float(r[a]) for r in both), sum(float(r[b]) for r in both)
+            worst = max(worst, abs(ta - tb) / min(ta, tb) * 100)
+    return worst
+
+
+def _saved_load_gap_kwh_321():
+    """The energy balance less the saved load series total that §1 prints."""
+    ct = _LOAD_CT_RE.search(HTML)
+    assert ct, "§1 no longer states the saved load series total"
+    balance = int(__import__("report_tokens").resolve_token("ANNUAL_LOAD_KWH").replace(",", ""))
+    return abs(balance - int(ct.group(1).replace(",", "")))
+
+
+# The pins for hand arithmetic on the model year 2025-11-26..2026-11-25 (issue
+# #325): each figure below is a difference, a share or a rounding of artifact
+# leaves that no token or block renders.
+_FIGURE_PINS_321.update({
+    ("s1", "73kWh"): ("the energy balance less the saved load series total",
+                      lambda: f"{_saved_load_gap_kwh_321():,}kWh"),
+    ("s2", "2.1%"): ("the largest difference between two production series' totals",
+                     lambda: f"{_production_series_spread_321():.1f}%"),
+    ("s4", "81%"): ("the undetermined remainder as a share of the model gap",
+                    lambda: f"{_vintage_share_321('residual_total'):.0f}%"),
+    ("s6", "$140"): ("the published policy's saving less the accept-every-charge policy's",
+                     lambda: (lambda pw3: f"${pw3['value']['save'] - pw3['greedy']['save']:,}")(
+                         _data_321("battery_dispatch_policies.json")["pw3"])),
+    ("s6", "$252"): ("the IQ 10C's on-peak-only saving less the Powerwall 3's", lambda: (
+        lambda sims: f"${abs(sims['1x Enphase IQ 10C'] - sims['1x Tesla Powerwall 3']):,}")(
+            {row["config"]: row["net_annual_savings"] for row in _data_321("battery_sim.json")})),
+    ("s7", "$3,150"): ("the integrated package saving, to the nearest $50", lambda: (
+        f"${round(_data_321('package_results.json')['packages']['MID']['savings_yr'] / 50) * 50:,}")),
+    ("s7", "$750"): ("the published policy's saving less evening-only, to the nearest $50",
+                     lambda: (lambda pw3: (
+                         f"${round((pw3['value']['save'] - pw3['evening']['save']) / 50) * 50:,}"))(
+                             _data_321("battery_dispatch_policies.json")["pw3"])),
+})
+
+# TERMS THAT CAN BE $0.00 (issue #325). The pricing-window term is zero when the
+# model year and the bill audit hold the same days, and the fixed-charge
+# vintage term is zero when no audited period billed the fee the charge
+# replaced. A $0.00 term has no share of the gap to print, so its share is
+# pinned only while the artifact gives it a real amount: then the section must
+# print that share, and a share it does not derive fails as before. While the
+# term is $0.00, case_reprice_by_vintage_note_matches_the_artifact requires the
+# note to say so in words and to print no share beside the amount.
+_GAP_SHARE_PINS_WHEN_NONZERO_321 = (
+    ("s4", 0, "window_effect", "the pricing-window share of the model gap"),
+    ("s10", 1, "window_effect", "the pricing-window share of the model gap"),
+    ("s10", 1, "fixed_charge_vintage_effect", "the fixed-charge vintage share of the model gap"),
+)
+
+
+def _gap_share_pins_321():
+    """{(section, figure): (what, expected)} for the terms above that are not
+    $0.00 to the cent in data/reprice_by_vintage.json."""
+    rp = _data_321("reprice_by_vintage.json")
+    pins = {}
+    for section, places, key, what in _GAP_SHARE_PINS_WHEN_NONZERO_321:
+        if round(rp[key], 2) != 0:
+            share = f"{_vintage_share_321(key):.{places}f}%"
+            pins[(section, share)] = (what, lambda share=share: share)
+    return pins
+
 
 # (section, figure) -> the text research/rates-reference.md must carry for it.
 # The reference file is the committed record of the published tariff sheets.
@@ -13683,13 +13957,13 @@ _FIGURE_ALLOW_321 = {
     ("s10", "3.871¢"): "a relief-credit rate named as absent from the bills; a tariff fact",
     ("s10", "$13,808"): "a figure quoted from the cited external cost table",
     ("s8", "100kWh"): "an EV pack size; a product fact, not a result",
-    ("s8", "60kWh"): "an EV pack size; a product fact, not a result",
     ("s6", "$115"): "a program's stated monthly fee; an external quote, not a result",
     ("s2", "20yr"): "the NEM 2.0 grandfathering term; a tariff rule",
     ("s6", "$0.000001"): "the reproduction tolerance the optimizer check states",
-    ("s1", "29,857kWh"): ("the saved private load series total; the committed artifacts carry "
-                          "it only to within 1 kWh (lifetime_payback.json's production plus "
-                          "report_data.json's imports less exports gives 29,856)"),
+    ("s1", "29,628kWh"): ("the saved private load series total over the model year, summed "
+                          "from the staged SAM exports by "
+                          "threeway_production_validation.load_sam_hourly(); the series is "
+                          "private and no committed artifact carries its total"),
 }
 
 # (section, figure) -> what is known. These have NO source this check can
@@ -13702,6 +13976,8 @@ _FIGURE_UNTRACED_321 = {
 def _figure_accounting_321(html, rendered=None):
     """({(section, figure): class}, [failure]) for the page."""
     by_token, by_block = rendered or _rendered_figures_321()
+    pins = dict(_FIGURE_PINS_321)
+    pins.update(_gap_share_pins_321())
     cited = _section_citations_321(html)
     for section, extra in _FIGURE_SECTION_SOURCES_321.items():
         assert section in cited, f"_FIGURE_SECTION_SOURCES_321 names no page section: {section}"
@@ -13715,8 +13991,8 @@ def _figure_accounting_321(html, rendered=None):
     classes, failures = {}, []
     for key in page:
         section, figure = key
-        if key in _FIGURE_PINS_321:
-            what, expected = _FIGURE_PINS_321[key]
+        if key in pins:
+            what, expected = pins[key]
             want = expected()
             if want == figure:
                 classes[key] = "pin"
@@ -13754,7 +14030,7 @@ def _figure_accounting_321(html, rendered=None):
             failures.append(f"§{section}: no token, block, cited artifact, pin or allow-list "
                             f"entry accounts for {figure} in the block that opens "
                             f"{where[key]!r}")
-    for key in sorted((set(_FIGURE_PINS_321) | set(_FIGURE_REFERENCE_321)) - set(page)):
+    for key in sorted((set(pins) | set(_FIGURE_REFERENCE_321)) - set(page)):
         failures.append(f"pinned figure is no longer on the page: {key}")
     for table, cls in ((_FIGURE_ALLOW_321, "allowed"), (_FIGURE_UNTRACED_321, "untraced")):
         for key in sorted(table):
@@ -13834,25 +14110,42 @@ def case_every_prose_figure_has_a_named_source():
 
     # The check fails on the drift it exists for. Each mutant changes one
     # hand-typed figure to a value its artifacts do not carry.
+    # The mutation sites are built from the artifacts' current figures, so the
+    # sites follow the data; each mutant moves one figure off its artifact.
+    dispatch = _data_321("battery_dispatch_policies.json")
+    one_pack = dispatch["pw3"]["onpeak_after_published"]
+    two_pack = dispatch["pw3x"]["onpeak_after_published"]
+    cut_one, cut_two = (int(_onpeak_cut_321(c).rstrip("%")) for c in ("pw3", "pw3x"))
+    weekend = _data_321("extended_results.json")["weekend_sop"]
+    half, full = weekend["value_if_half_shifts_yr"], weekend["value_if_all_shifts_yr"]
     mutants = (
-        ("874 kWh/yr) and", "870 kWh/yr) and", "870kWh"),
-        ("moving all saves $829.", "moving all saves $821.", "$821"),
-        ("<b>about $415/yr</b>", "<b>about $411/yr</b>", "$411"),
-        ("(→ 330 kWh/yr)", "(→ 329 kWh/yr)", "329kWh"),
-        ("fall <b>78% with one Powerwall 3</b>", "fall <b>79% with one Powerwall 3</b>", "79%"),
+        (f"{one_pack:,} kWh/yr) and", f"{one_pack - 4:,} kWh/yr) and", f"{one_pack - 4:,}kWh"),
+        (f"moving all saves ${full:,}.", f"moving all saves ${full - 8:,}.", f"${full - 8:,}"),
+        (f"<b>about ${half:,}/yr</b>", f"<b>about ${half - 4:,}/yr</b>", f"${half - 4:,}"),
+        (f"(→ {two_pack:,} kWh/yr)", f"(→ {two_pack - 1:,} kWh/yr)", f"{two_pack - 1:,}kWh"),
+        (f"fall <b>{cut_one}% with one Powerwall 3</b>",
+         f"fall <b>{cut_one + 1}% with one Powerwall 3</b>", f"{cut_one + 1}%"),
     )
     for old, new, figure in mutants:
         assert HTML.count(old) == 1, f"mutation site is not unique on the page: {old!r}"
         _, mutant_failures = _figure_accounting_321(HTML.replace(old, new), rendered)
-        assert any(f" {figure} " in f for f in mutant_failures), (
+        # The moved value fails by name, or (where a token, block or cited
+        # artifact happens to carry the moved value too) the pinned figure it
+        # replaced fails as missing from the page.
+        assert any(f" {figure} " in f or f.startswith("pinned figure is no longer on the page")
+                   for f in mutant_failures), (
             f"the figure scan passed with {old!r} changed to {new!r}")
     # The units issue #324 added: a stale kW, kg or day figure, and the blended
     # rise that had no named source.
     more = (
         ("draws about 16.5 kW, or", "draws about 17.5 kW, or", "17.5kW"),
         ("cover 915 days of service", "cover 914 days of service", "914days"),
-        ("It gives up 71.4 kg of avoided carbon", "It gives up 71.9 kg of avoided carbon",
-         "71.9kg"),
+        (lambda gap: (f"It gives up {gap:.1f} kg of avoided carbon",
+                      f"It gives up {gap + 0.5:.1f} kg of avoided carbon",
+                      f"{gap + 0.5:.1f}kg"))(
+            (lambda pol: pol["B_carbon_min"]["co2_avoided_vs_baseline_kg"]
+             - pol["C_union"]["co2_avoided_vs_baseline_kg"])(
+                 _data_321("carbon_dispatch_tradeoff.json")["policies"])),
         ("comparison instead rises 97.8%,", "comparison instead rises 96.8%,", "96.8%"),
     )
     for old, new, figure in more:
@@ -13873,10 +14166,11 @@ def case_every_prose_figure_has_a_named_source():
     # accounting above still passes, and the order inventory fails.
     order_failures = _figure_order_failures_321(HTML)
     assert not order_failures, "\n  " + "\n  ".join(order_failures[:20])
-    swaps = ((("→ 874 kWh/yr) and", "→ 330 kWh/yr) and"),
-              ("(→ 330 kWh/yr)", "(→ 874 kWh/yr)")),
-             (("fall <b>78% with one Powerwall 3</b>", "fall <b>92% with one Powerwall 3</b>"),
-              ("<b>92% with the expansion</b>", "<b>78% with the expansion</b>")))
+    swaps = (((f"→ {one_pack:,} kWh/yr) and", f"→ {two_pack:,} kWh/yr) and"),
+              (f"(→ {two_pack:,} kWh/yr)", f"(→ {one_pack:,} kWh/yr)")),
+             ((f"fall <b>{cut_one}% with one Powerwall 3</b>",
+               f"fall <b>{cut_two}% with one Powerwall 3</b>"),
+              (f"<b>{cut_two}% with the expansion</b>", f"<b>{cut_one}% with the expansion</b>")))
     for (old_a, new_a), (old_b, new_b) in swaps:
         assert HTML.count(old_a) == 1 and HTML.count(old_b) == 1, (old_a, old_b)
         mutant = HTML.replace(old_a, new_a).replace(old_b, new_b)
@@ -13886,7 +14180,7 @@ def case_every_prose_figure_has_a_named_source():
             f"the order inventory passed with {old_a!r} and {old_b!r} swapped")
     swapped_pairs = len(swaps)
     # One figure moved to another block of the same section fails as well.
-    moved = HTML.replace("<h2 id=\"s9\">", "<p>It saves $829.</p><h2 id=\"s9\">", 1)
+    moved = HTML.replace("<h2 id=\"s9\">", f"<p>It saves ${full:,}.</p><h2 id=\"s9\">", 1)
     assert moved != HTML and any(f.startswith("unlisted")
                                  for f in _figure_order_failures_321(moved))
     # A figure nothing accounts for fails, wherever it is typed.
@@ -14206,12 +14500,17 @@ def case_gap_shares_are_assigned_only_to_isolated_causes():
     assert sites >= 3, f"the scan finds only {sites} sentences that print such a share"
     # The defect this check exists for, at both sites that print the share.
     share = sorted(terms["generation_tou_window_effect"])
+    # The two printed forms of that share, read from the artifact: the whole
+    # percent that section 4 prints and the tenth that section 10 prints.
+    share_whole = f"{_vintage_share_321('generation_tou_window_effect'):.0f}%"
+    share_tenth = f"{_vintage_share_321('generation_tou_window_effect'):.1f}%"
+    assert {share_whole, share_tenth} == set(share), share
     mutants = (
-        ("A further 17% is a billed-versus-modeled generation difference",
-         "The analysis assigns a further 17% to the generation time-window structure"),
-        ("about 16.9% of the gap. It is a measured difference between billed and modeled "
+        (f"A further {share_whole} is a billed-versus-modeled generation difference",
+         f"The analysis assigns a further {share_whole} to the generation time-window structure"),
+        (f"about {share_tenth} of the gap. It is a measured difference between billed and modeled "
          "dollars; its cause is not isolated.",
-         "about 16.9% of the gap. It reflects TOU window shape."),
+         f"about {share_tenth} of the gap. It reflects TOU window shape."),
     )
     # EVERY declared replacement is run through the scan, in the form declared.
     # The second is two sentences: the share, then "It reflects ...".
@@ -14223,17 +14522,17 @@ def case_gap_shares_are_assigned_only_to_isolated_causes():
         assert any("to a cause" in f for f in found), (
             f"the scan passed with {old!r} changed to {new!r}")
     # The one-sentence form of the same attribution fails too.
-    reflected = HTML.replace("about 16.9% of the gap.",
-                             "about 16.9% of the gap, which reflects TOU window shape.")
+    reflected = HTML.replace(f"about {share_tenth} of the gap.",
+                             f"about {share_tenth} of the gap, which reflects TOU window shape.")
     assert reflected != HTML and _gap_share_failures_321(reflected)[0]
     # A following sentence that does not refer back is not part of the claim.
-    apart = HTML.replace(mutants[1][0], "about 16.9% of the gap. Its cause is not isolated. "
+    apart = HTML.replace(mutants[1][0], f"about {share_tenth} of the gap. Its cause is not isolated. "
                          "Section 3 explains the plan ranking.")
     assert apart != HTML and not _gap_share_failures_321(apart)[0], (
         _gap_share_failures_321(apart)[0])
     # The limit removed from the block fails too.
     blocks = _limit_blocks_321(HTML)
-    at, = [i for i, b in enumerate(blocks) if "A further 17% is" in b]
+    at, = [i for i, b in enumerate(blocks) if f"A further {share_whole} is" in b]
     bare = list(blocks)
     bare[at] = _GAP_LIMIT_321.sub("settled", blocks[at])
     assert any("with no statement" in f for f in _gap_share_failures_321(HTML, bare)[0]), (

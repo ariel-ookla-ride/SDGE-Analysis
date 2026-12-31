@@ -191,12 +191,14 @@ netting), and validate month-by-month against the detailed statements. Only afte
 reproduces the bills (state the residual error and where it concentrates) may you quote
 absolute costs. If it doesn't fully reconcile, find the REAL driver before writing a story:
 ours was NOT the NEM-export-crediting explanation we first wrote (the netting methods agreed
-to under 1%), and NOT rate vintage either, which we wrote next. Measured, the $1,619.16 gap
-(model $4,901.38 at June 2026 rates vs $3,282.22 billed) splits into: window dates $53.96;
-a billed-versus-modeled generation difference of $273.12 (it includes a $17.41
+to under 1%), and NOT rate vintage either, which we wrote next. Measured, the $467.08 gap
+(model $4,431.21 at June 2026 rates vs $3,964.13 billed) splits into: window dates $0.00
+(the model year and the audit cover the same days);
+a billed-versus-modeled generation difference of $76.48 (it includes a $23.19
 delivery/PCIA netting-restart component the other way; no run changes only the TOU
-calendar, so its cause is not isolated); sourced delivery and fixed-charge vintage $72.89;
-two generation-side adders the model lacks, $17.03 the other way; and $1,236.21 (76.3%)
+calendar, so its cause is not isolated); sourced delivery vintage $29.46 (the fixed-charge
+vintage term is $0.00: every audit period billed the charge in force today);
+two generation-side adders the model lacks, $17.03 the other way; and $378.17 (81.0%)
 unexplained (`data/reprice_by_vintage.json`). The real driver is NOT determined. Say so;
 do not name a cause the artifact does not price.
 Anchor absolute dollars to the bills; use the model only for deltas.

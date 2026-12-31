@@ -246,7 +246,7 @@ def _span(pair):
 
 OTHER_WINDOWS = {
     # name: (what it is, its source, loader -> (first date, last date))
-    "audit": ("the fixed 13-period electric bill audit",
+    "audit": ("the fixed annual electric bill audit",
               "data/electric_bill_summary.csv, first period start to last "
               "period end",
               lambda r: (lambda p: (p[0][0], p[-1][1]))(
@@ -269,6 +269,10 @@ OTHER_WINDOWS = {
                lambda r: (lambda c: (_parse_date(c["interval_start"]),
                                      _parse_date(c["interval_end"])))(
                    _json(r, "data/tou_audit_summary.json")["coverage"])),
+    "nbc": ("the covered bill periods in the NBC comparison",
+            "data/nbc_bill_reconciliation.json periods",
+            lambda r: (lambda p: (_parse_date(p[0]["start"]), _parse_date(p[-1]["end"])))(
+                _json(r, "data/nbc_bill_reconciliation.json")["periods"])),
     "union": ("the union of the staged meter exports",
               "data/nbc_bill_reconciliation.json interval_union",
               lambda r: (lambda u: (_parse_date(u["first_date"]),
@@ -384,7 +388,64 @@ OTHER_WINDOWS = {
                lambda r: (lambda w: (_parse_date(w["first"]),
                                      _parse_date(w["last"])))(
                    _json(r, "data/tou_spread.json")["window"])),
+    # Four more spans the documents print as a range (issue #325). Each is read
+    # from its own source, so a document that prints it classifies itself and a
+    # document that prints another range is reported.
+    "gasaudit": ("the service days of the fixed gas bill audit",
+                 "analysis/parse_bills.py SUMMARY_STATEMENTS_GAS, and the "
+                 "service periods of those statements in "
+                 "data/bill_periods_gas.csv",
+                 lambda r: _gas_audit_span(r)),
+    "crossing": ("the earliest and latest day a stored case of the lifetime "
+                 "model crosses the gross cost",
+                 "data/lifetime_payback.json gross_recovery."
+                 "crossing_date_earliest/crossing_date_latest",
+                 lambda r: (lambda g: (_parse_date(g["crossing_date_earliest"]),
+                                       _parse_date(g["crossing_date_latest"])))(
+                     _json(r, "data/lifetime_payback.json")["gross_recovery"])),
+    "cleanlast": ("the last control year of the panel-cleaning study's daily "
+                  "production record",
+                  "data/cleaning_study_daily.csv, first and last date of the "
+                  "calendar year of its last row",
+                  lambda r: (lambda c: (_parse_date(
+                      next(x for x in c if x[:4] == c[-1][:4])),
+                      _parse_date(c[-1])))(
+                      _col(r, "data/cleaning_study_daily.csv", "date"))),
+    "caisogap": ("the longest run of consecutive days the grid-carbon study "
+                 "could not measure",
+                 "data/carbon_fullyear_results.json coverage.missing_dates",
+                 lambda r: _longest_run(
+                     _json(r, "data/carbon_fullyear_results.json")
+                     ["coverage"]["missing_dates"])),
 }
+
+
+def _gas_audit_span(root):
+    """First and last service day of the statements SUMMARY_STATEMENTS_GAS
+    lists, read without importing the generator."""
+    tree = ast.parse((root / "analysis/parse_bills.py").read_text())
+    listed = next(set(ast.literal_eval(node.value)) for node in tree.body
+                  if isinstance(node, ast.Assign) and any(
+                      isinstance(t, ast.Name) and t.id == "SUMMARY_STATEMENTS_GAS"
+                      for t in node.targets))
+    rows = _rows(root, "data/bill_periods_gas.csv")
+    s, p = rows[0].index("statement_date"), rows[0].index("period")
+    spans = [_period(r[p]) for r in rows[1:] if r[s] in listed]
+    assert len(spans) == len(listed), (
+        f"{len(spans)} gas period rows for {len(listed)} listed statements")
+    return min(a for a, _ in spans), max(b for _, b in spans)
+
+
+def _longest_run(isos):
+    """(first, last) of the longest run of consecutive dates; the earliest run
+    wins a tie."""
+    days = sorted(_parse_date(x) for x in isos)
+    best = run = (days[0], days[0])
+    for d in days[1:]:
+        run = (run[0], d) if (d - run[1]).days == 1 else (d, d)
+        if (run[1] - run[0]).days > (best[1] - best[0]).days:
+            best = run
+    return best
 
 MODEL_FACTS = ("start", "end", "days", "intervals", "dst1", "dst2", "fall",
                "spring")
@@ -403,6 +464,11 @@ def facts(root, win=None):
         a, b = load(root)
         out[f"{name}.start"], out[f"{name}.end"] = a, b
         out[f"{name}.days"] = (b - a).days + 1
+    # The days of the model year the grid-carbon study measured. Documents print
+    # it beside the window's day count ("N of 365 days"), so it is read here and
+    # not typed into an entry.
+    out["carbon.covered"] = int(_json(root, "data/carbon_fullyear_results.json")
+                                ["coverage"]["days_covered"])
     return out
 
 
@@ -1268,6 +1334,9 @@ ARTIFACT_RULES = (
         ("rate_rebilling_residuals.csv", "statement_date"),
         ("rate_rebilling_residuals.csv", "period"), ("tou_audit.csv", "period"))]
     + _in("caiso_hourly_intensity.csv", ("date", SERIES(_S, _E), _WIN))
+    + _in("soiling_production.csv",
+          ("date", SERIES("<<soil.start|iso>>", "<<soil.end|iso>>", "<<soil.days>>"),
+           "the production record matched to the archived rain study"))
     + _in("pvoutput_daily.csv", ("date", SERIES(_S, _E, "<<days>>"), _WIN))
     + _in("threeway_production_validation.csv",
           ("col0", SERIES(_S, _E, "<<days>>"), _WIN))
@@ -1665,6 +1734,10 @@ LITERALS = [
     ("reprice_by_vintage.py", "periods, before 2025-10-01, and the Base", _TARIFF),
     ("service_voltage.py", "'2026-07-25; all voltage channels",
      "the day a sensor was deployed"),
+    ("soiling_analysis.py", "RAIN_START = date(<<soil.start|args>>)",
+     "the first day of the archived rain study"),
+    ("soiling_analysis.py", "RAIN_END = date(<<soil.end|args>>)",
+     "the last day of the archived rain study"),
     ("soiling_analysis.py", "PRECIP_IN",
      "the embedded rain-gauge record; its last block was fetched for the "
      "model window, so a moved window needs the record extended",
@@ -1717,6 +1790,17 @@ DOC_FILES = (
     "research/sdge-plan-comparison-capture.md", "research/service-voltage.md",
 )
 
+# The fixed bill audit covers the same 365 days as the model window on this
+# tree, and the last published bill period ends on the last model day. A
+# document that states either one prints window dates under its own name.
+_AUDIT_SAME = {"window_date_is": "the audited-bill window, read from the audit "
+               "summary; it covers the same days as the model window"}
+_PERIODS_END = {"window_date_is": "the last service day of the published bill "
+                "periods; the model window ends on that day"}
+_GAS_AUDIT_SAME = {"window_date_is": "the service days of the fixed gas bill "
+                   "audit, read from the listed gas statements; they are the "
+                   "same days as the model window"}
+
 _JOIN = re.compile(r"\s*(?:\.\.\.?|–|—|-|→|&ndash;|&mdash;|to|through|until)\s*")
 _MONYR = re.compile(rf"\b({_MON})\.? ((?:19|20)\d\d)\b")
 _MD = re.compile(rf"\b({_MON})\.? (\d{{1,2}})\b(?!,? ?\d)")
@@ -1734,7 +1818,10 @@ def scan_document(rel, text, f, bills):
     every "<days> days", "<days>-day" and interval count. BY SHAPE: every pair
     of full dates joined as a range, whatever its value. A range that equals a
     named other window, or a published bill period, classifies itself under
-    that name and needs no entry; any other range needs one."""
+    that name and needs no entry; any other range needs one. Named windows
+    that cover the same days (three studies keep the same own period) cannot be
+    told apart by a date range, so such a range is counted under all of their
+    names, joined with "+"."""
     win, out, auto = f["_win"], [], {}
     starts = [0]
     for ln in text.splitlines(keepends=True):
@@ -1753,7 +1840,7 @@ def scan_document(rel, text, f, bills):
     toks, edge = date_tokens(text), _edge(win)
     pairs = {}
     for name in OTHER_WINDOWS:
-        pairs.setdefault((f[f"{name}.start"], f[f"{name}.end"]), name)
+        pairs.setdefault((f[f"{name}.start"], f[f"{name}.end"]), []).append(name)
     for i, (a, b, _, d) in enumerate(toks):
         if d in edge:
             add(a, b, "date", d)
@@ -1762,7 +1849,8 @@ def scan_document(rel, text, f, bills):
             if d in edge or d2 in edge:
                 continue                    # already required, token by token
             if (d, d2) in pairs:
-                auto[pairs[(d, d2)]] = auto.get(pairs[(d, d2)], 0) + 1
+                label = "+".join(pairs[(d, d2)])
+                auto[label] = auto.get(label, 0) + 1
             elif d in bills and d2 in bills:
                 auto["bill"] = auto.get("bill", 0) + 1
             else:
@@ -1806,19 +1894,25 @@ def check_documents(root, f, entries=None):
 
 
 SITES = [
-    ('GLOSSARY.md', 'les over the observed <<start|iso>>–<<dsgs.end|iso>> part',
-     'the part of the 2025 DSGS season inside the model window'),
-    ('GLOSSARY.md', 'ndatory monthly test; <<start|monthyr>> is excluded fro',
-     'names the first or last calendar month of the model window'),
+    ('GLOSSARY.md', 'les over the observed <<dsgsstudy.start|iso>>–<<dsgs.end|iso>> part',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
     ('GLOSSARY.md', "f the analysis year's <<days>> days, the solar-midd",
      "states the model window's day or interval count"),
     ('README.md', 'annual model covers **<<start|long>>–<<end|long>>**, at frozen Ju',
      'states the model window'),
+    ('README.md', 'bill audit covers <<audit.start|long>>–<<audit.end|long>>.',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('README.md', 'from <<periods.start|long>> through <<periods.end|long>>. Its',
+     'states the span of the published bill periods', _PERIODS_END),
+    ('README.md', 'audit figures (service <<audit.start|iso>> to <<audit.end|iso>>), each',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('README.md', 'audit window (service <<audit.start|iso>> to <<audit.end|iso>>) (non-by',
+     'states the audited-bill window', _AUDIT_SAME),
     ('README.md', 'tion (public record), <<start|monyr>>–<<end|monyr>> |',
      'names the first or last calendar month of the model window'),
     ('README.md', 'roduction (CT meter), <<start|monyr>>–<<end|monyr>> |',
      'names the first or last calendar month of the model window'),
-    ('README.md', 'arbon results: 364 of <<days>> days measured from C',
+    ('README.md', 'arbon results: <<carbon.covered>> of <<days>> days measured from C',
      "states the model window's day or interval count"),
     ('README.md', ' as a linear program (<<intervals|comma>> 15-minute inter',
      "states the model window's day or interval count"),
@@ -1836,7 +1930,7 @@ SITES = [
      'states the model window'),
     ('TECHNICAL.md', 'rolling <<days>>-day window. The sav',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', 'mperature in °F (e.g. <<start|iso>> → 67.6). The co',
+    ('TECHNICAL.md', 'daily mean temperature in °F (e.g. <<start|iso>> → ',
      'names a model-window day'),
     ('TECHNICAL.md', '`end = dt.datetime(<<end+1|argsc>>)` (the exclusive end of the <<days>>-day',
      'names the window anchor and its day count'),
@@ -1846,64 +1940,48 @@ SITES = [
      "states the model window's day or interval count"),
     ('TECHNICAL.md', 'synthetic 365-day `usage.csv` wit',
      'the length of a synthetic test fixture'),
-    ('TECHNICAL.md', 'his script prices the <<days>>-day interval window',
+    ('TECHNICAL.md', 'This script prices the <<days>>-day model window, which',
      "states the model window's day or interval count"),
     ('TECHNICAL.md', ' and slice the window <<start|iso>> → <<end|iso>> 23:00 → hourly ',
      'states the model window'),
-    ('TECHNICAL.md', 'repository** (deleted 2026-07-24, commit `15f14b',
-     'the day a script was deleted', _RUN),
     ('TECHNICAL.md', "ed baseline's window, <<start|iso>>",
      'names a model-window day'),
     ('TECHNICAL.md', '  through <<end|iso>>, and the actual <<audit.days>>-day billed baseline',
      'names the last model-window day and the audited-bill day count'),
     ('TECHNICAL.md', "` over the year's own <<intervals|comma>> fifteen-minute ",
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', 'actual billed $3,282 (<<audit.days>>-day audit); the',
+    ('TECHNICAL.md', ' (<<audit.days>>-day audit); the',
      'the audited-bill window, by its day count'),
     ('TECHNICAL.md', '  over all <<days>> days; `meter_derived',
      "states the model window's day or interval count"),
     ('TECHNICAL.md', 'able to the other two <<days>>-day totals). These ',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', '<<audit.end|iso>>, <<audit.days>> days, 13 bill period',
-     'the audited-bill window, by its day count'),
+    ('TECHNICAL.md', 'its window: <<audit.start|iso>> to\n<<audit.end|iso>>, <<audit.days>> days, ',
+     'states the audited-bill window', _AUDIT_SAME),
     ('TECHNICAL.md', '. The model window is <<start|iso>> to',
      'names a model-window day'),
     ('TECHNICAL.md', '<<end|iso>>. The two figure',
      'names a model-window day'),
-    ('TECHNICAL.md', 'mid-Jan, mid-Apr, mid-Jul 2026). Hourly',
-     'the month of a carbon sample day'),
-    ('TECHNICAL.md', 'rbon basis by the 364/<<days>>-day full year in',
+    ('TECHNICAL.md', 'which covers <<carbon.covered>> of the <<days>> days of the model year',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', "s daily record starts <<start|iso>>); every year's ",
+    ('TECHNICAL.md', 'd cases the margin on <<end|iso>> ranges from',
      'names a model-window day'),
-    ('TECHNICAL.md', 'd cases the margin on <<end|iso>> ranges from $16',
-     'names a model-window day'),
-    ('TECHNICAL.md', 'es from 2026-03-01 to <<end|iso>> (`gross_recover',
-     'names a model-window day'),
-    ('TECHNICAL.md', ' stands at $37,868 on <<end|iso>>, a margin of $2',
+    ('TECHNICAL.md', ' on <<end|iso>>, a margin of',
      'names a model-window day'),
     ('TECHNICAL.md', 'from <<unsep.start|iso>> through <<unsep.end-1|iso>> in the same TOU',
      'the TOU change dates the audit cannot separate, to the day before the last'),
-    ('TECHNICAL.md', '26 production through <<end|iso>> is worth $3,233',
+    ('TECHNICAL.md', '2026 production through <<end|iso>> is worth',
      'names a model-window day'),
-    ('TECHNICAL.md', 'ds a margin of $23 on <<end|iso>>. It is one of s',
+    ('TECHNICAL.md', ' on <<end|iso>>. It is one of six stored cases',
      'names a model-window day'),
-    ('TECHNICAL.md', '<<end|iso>> runs from $16 t',
+    ('TECHNICAL.md', 'the margin on\n<<end|iso>> runs from',
      'names a model-window day'),
-    ('TECHNICAL.md', 'ns from 2026-03-01 to <<end|iso>> (`crossing_date',
+    ('TECHNICAL.md', ' by <<end|iso>> with the configured',
      'names a model-window day'),
-    ('TECHNICAL.md', 'etween 2026-06-29 and <<end|iso>> with margins of',
-     'names a model-window day'),
-    ('TECHNICAL.md', 'ue reaches $40,191 by <<end|iso>> with the config',
-     'names a model-window day'),
-    ('TECHNICAL.md', 'g 12 months, Aug 2025–Jul 2026, battery-side k',
-     'the Tesla app Charge Stats window; data/extra_results.json records it'),
-    ('TECHNICAL.md', '   captured 2026-07-24): combined home',
-     'the day the app statistics were captured', _RUN),
-    ('TECHNICAL.md', 'l-season observation (<<start|iso>>..<<dsgs.end|iso>> onl',
-     'the part of the 2025 DSGS season inside the model window'),
-    ('TECHNICAL.md', '<<start|iso>>..<<dsgs.end|iso>> win',
-     'the part of the 2025 DSGS season inside the model window', {'n': 4}),
+    ('TECHNICAL.md', 'l-season observation (<<dsgsstudy.start|iso>>..<<dsgs.end|iso>> onl',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
+    ('TECHNICAL.md', '<<dsgsstudy.start|iso>>..<<dsgs.end|iso>> win',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period", {'n': 4}),
     ('TECHNICAL.md', ' analysis year**: all <<days>> days from <<start|iso>> to <<end|iso>> were',
      'states the model window'),
     ('TECHNICAL.md', ' in favor of the full <<days>>-day raw cache, the',
@@ -1914,14 +1992,12 @@ SITES = [
      "states the model window's day or interval count"),
     ('TECHNICAL.md', 't), it bills the same <<days>> days without a batte',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', 'w), over the observed <<start|iso>>..<<dsgs.end|iso>> win',
-     'the part of the 2025 DSGS season inside the model window'),
-    ('TECHNICAL.md', 'ver the same observed <<start|iso>>..<<dsgs.end|iso>> win',
-     'the part of the 2025 DSGS season inside the model window'),
-    ('TECHNICAL.md', 'easured window starts <<start|iso>>, so 22 May–<<start|monthyr>> event',
-     'states the model window'),
-    ('TECHNICAL.md', '<<start|iso>> through 2025-10',
-     'names a model-window day'),
+    ('TECHNICAL.md', 'w), over the observed <<dsgsstudy.start|iso>>..<<dsgs.end|iso>> win',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
+    ('TECHNICAL.md', 'ver the same observed <<dsgsstudy.start|iso>>..<<dsgs.end|iso>> win',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
+    ('TECHNICAL.md', '<<dsgsstudy.start|iso>> through <<dsgs.end|iso>>, roughly',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
     ('TECHNICAL.md', '-minute interval (n = <<intervals|comma>>/year): `grid_to',
      "states the model window's day or interval count"),
     ('TECHNICAL.md', 'each of <<days>> days, each starting ',
@@ -1930,31 +2006,27 @@ SITES = [
      "states the model window's day or interval count"),
     ('TECHNICAL.md', 'tion_validation.csv` (<<days>> days, ≈2.05%; the la',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', '407 of <<intervals|comma>> intervals. Each',
+    ('TECHNICAL.md', ' of <<intervals|comma>> intervals. Each',
      "states the model window's day or interval count"),
     ('TECHNICAL.md', 'clock hour for ~48 of <<intervals|comma>> intervals a yea',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', '" component (2,206 of <<intervals|comma>> intervals with ',
+    ('TECHNICAL.md', ' of <<intervals|comma>> intervals with simultaneous import',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', 'on the same <<start|iso>>..<<end|iso>> clear-day sampl',
+    ('TECHNICAL.md', 'own clear-day sample, <<start|iso>>..<<end|iso>>\n(`temperature_sensitivity',
      'states the model window'),
-    ('TECHNICAL.md', 'extended before <<start|iso>> (no daily tempe',
+    ('TECHNICAL.md', 'extended before <<start|iso>> (`data/weather_daily_tmean.csv`',
      'names a model-window day'),
     ('TECHNICAL.md', "odel_nem.py`'s native <<days>>-day rolling window",
      "states the model window's day or interval count"),
     ('TECHNICAL.md', '(<<start|iso>> .. <<end|iso>>) prices the who',
      'states the model window'),
-    ('TECHNICAL.md', 'sv`) span a different <<audit.days>>-day window,',
-     'the audited-bill window, by its day count'),
-    ('TECHNICAL.md', 'the same <<days>>-day window in the f',
-     "states the model window's day or interval count"),
-    ('TECHNICAL.md', 'kWh across 247 of the <<audit.days>> days,',
+    ('TECHNICAL.md', 'span the same <<audit.days>>-day window,\n<<audit.start|iso>>..<<audit.end|iso>>, and accrued',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('TECHNICAL.md', ' of the <<audit.days>> days,\n   so that slice contributes',
      'the audited-bill window, by its day count'),
     ('TECHNICAL.md', 'arithmetic, <<audit.days>>-day sum, period con',
      'the audited-bill window, by its day count'),
-    ('TECHNICAL.md', ' peaks at 4.40 kW and 2025-07-25 at 6.64 kW, bot',
-     'a night named in an investigation', {'window_date_is': 'one investigated night; it is the day after the first window day'}),
-    ('TECHNICAL.md', 'electric window runs <<start|iso>> to <<end|iso>>; the statements',
+    ('TECHNICAL.md', 'The electric window runs <<start|iso>> to <<end|iso>>\n(`electric_window`)',
      'states the model window'),
     ('TECHNICAL.md', 'udy uses the measured <<start|iso>> through <<end|iso>> meter',
      'states the model window'),
@@ -1964,9 +2036,9 @@ SITES = [
      'names the first or last calendar month of the model window'),
     ('TECHNICAL.md', 'it, giving a complete <<audit.days>>-day actual of',
      'the audited-bill window, by its day count'),
-    ('TECHNICAL.md', '.38 model window runs <<start|iso>> to <<end|iso>>, priced through',
+    ('TECHNICAL.md', ' model window runs <<start|iso>> to <<end|iso>>, priced throughout',
      'states the model window'),
-    ('TECHNICAL.md', 'dows are not the same <<days>> days, explains only ',
+    ('TECHNICAL.md', 'The two windows are the\nsame <<days>> days, so the window term',
      "states the model window's day or interval count"),
     ('TECHNICAL.md', '<<audit.days>>-day coverage, and t',
      'the audited-bill window, by its day count'),
@@ -1974,85 +2046,127 @@ SITES = [
      "states the model window's day or interval count"),
     ('TECHNICAL.md', '  the <<days>>-day interval frame ',
      "states the model window's day or interval count"),
-    ('TECHNICAL.md', ' only 216 of at least 365 days covered since',
+    ('TECHNICAL.md', ' of at least 365 days covered since',
      'the least number of days in a complete true-up year'),
+    ('TECHNICAL.md', 'through\n<<periods.end|long>>; it does not change',
+     'states the span of the published bill periods', _PERIODS_END),
+    ('TECHNICAL.md', ' - <<audit.end|us>>"`), `days`',
+     'the last period label of the audit summary', _AUDIT_SAME),
+    ('TECHNICAL.md', 'is not the model year, <<start|iso>> to <<end|iso>>. The precipitation',
+     'states the model window'),
+    ('TECHNICAL.md', 'is not the model year,\n<<start|iso>> to <<end|iso>>. Hourly',
+     'states the model window'),
+    ('TECHNICAL.md', 'valued day by day (§3.12), through <<end|iso>>, and comes to',
+     'names a model-window day'),
+    ('TECHNICAL.md', 'ends on <<end|iso>> (`stored_period`',
+     'names a model-window day'),
+    ('TECHNICAL.md', 'model window (<<end|iso>>): ',
+     'names a model-window day'),
+    ('TECHNICAL.md', 'not compared with the model\nyear, <<start|iso>> to <<end|iso>>.',
+     'states the model window'),
+    ('TECHNICAL.md', 'year ends on <<end|iso>>, after the capture day',
+     'names a model-window day'),
+    ('TECHNICAL.md', '`current_period` <<start|iso>> to <<end|iso>>, from',
+     'states the model window'),
+    ('TECHNICAL.md', '<<carbon.covered>> of the <<days>> days\nare usable',
+     "states the model window's day or interval count"),
+    ('TECHNICAL.md', '–<<periods.end|us>>);\nno CCA rate',
+     'the last service day of the published bill periods', _PERIODS_END),
+    ('TECHNICAL.md', 'the two periods share <<start|iso>> to <<soil.end|iso>>. The Green',
+     "the days the model window shares with the soiling study's own window"),
+    ('TECHNICAL.md', 'the bill window are the same <<days>> days',
+     "states the model window's day or interval count"),
+    ('TECHNICAL.md', 'fall in the three periods from <<audit.start|iso>> to',
+     'names the first audited-bill day', _AUDIT_SAME),
+    ('TECHNICAL.md', "the audit year's <<audit.days>> days: this",
+     'the audited-bill window, by its day count'),
+    ('TECHNICAL.md', 'first three audit periods, <<audit.start|iso>> to',
+     'names the first audited-bill day', _AUDIT_SAME),
+    ('TECHNICAL.md', 'for the model year\n<<start|iso>>..<<end|iso>>. The archived',
+     'states the model window'),
+    ('TECHNICAL.md', 'model year <<start|iso>>..<<end|iso>> by a stated rule',
+     'states the model window'),
+    ('TECHNICAL.md', 'in the fixed audit (service <<gasaudit.start|iso>> to <<gasaudit.end|iso>>) sum to',
+     'states the service days of the fixed gas audit', _GAS_AUDIT_SAME),
+    ('TECHNICAL.md', 'gas statements of the fixed audit (service <<gasaudit.start|iso>> to\n<<gasaudit.end|iso>>, the same window',
+     'states the service days of the fixed gas audit', _GAS_AUDIT_SAME),
+    ('TECHNICAL.md', 'actual (service <<audit.start|iso>> to <<audit.end|iso>>, billed at each',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('TECHNICAL.md', 'actual covers service <<audit.start|iso>> to <<audit.end|iso>>, billed at each',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('TECHNICAL.md', 'audit of actual bills (service <<audit.start|iso>> to <<audit.end|iso>>) and of',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('TECHNICAL.md', 'already use: service <<audit.start|iso>> to <<audit.end|iso>> (',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('TECHNICAL.md', 'Over the audit window (service <<audit.start|iso>> to\n<<audit.end|iso>>) the strict',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('TECHNICAL.md', "audit's periods (service\n<<audit.start|iso>> to <<audit.end|iso>>) and are not",
+     'states the audited-bill window', _AUDIT_SAME),
     ('index.html', 'pan class="meta-v"><b><<start|abbr>> → <<end|abbr>></b> · rates eff',
      'states the model window'),
-    ('index.html', 'riods covering a full <<audit.days>> days — + 12 gas) · S',
+    ('index.html', 'riods covering a full <<audit.days>> days — +',
      'the audited-bill window, by its day count'),
-    ('index.html', 'emand history (364-of-<<days>>-day hourly measurem',
+    ('index.html', 'emand history (<<carbon.covered>>-of-<<days>>-day hourly measurem',
      "states the model window's day or interval count"),
-    ('index.html', '/b> across a complete <<audit.days>>-day audit of 12 sta',
+    ('index.html', '/b> across a complete <<audit.days>>-day audit of',
      'the audited-bill window, by its day count'),
     ('index.html', ' in the model window, <<start|long>> to <<end|long>>. Shifting an as',
      'states the model window'),
-    ('index.html', '37,845 gross cost. On <<end|abbr>>, their margins ',
+    ('index.html', ' gross cost. On <<end|abbr>>, their margins ',
      'names a model-window day'),
-    ('index.html', 'e from Mar 1, 2026 to <<end|abbr>>. Two inputs tha',
-     'names a model-window day'),
-    ('index.html', 'SO data covers 364 of <<days>> days. Moving EV char',
+    ('index.html', 'SO data covers <<carbon.covered>> of <<days>> days. Moving EV char',
      "states the model window's day or interval count"),
-    ('index.html', '82/yr from a complete <<audit.days>>-day bill audit, Jun',
-     'the audited-bill window, by its day count'),
-    ('index.html', 'to $2,353 above it by <<end|abbr>>; no recovery da',
+    ('index.html', 'from a complete <<audit.days>>-day bill audit, <<audit.start|long>>–<<audit.end|long>></div>',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', ' above it by <<end|abbr>>; no recovery date',
      'names a model-window day'),
     ('index.html', 'ted), across the full <<days>>-day window. Whole-h',
      "states the model window's day or interval count"),
     ('index.html', '<h3>Performance (<<start|monyr>> – <<end|monyr>>)</h3>',
      'names the first or last calendar month of the model window'),
-    ('index.html', 'Center tool, captured July 24, 2026, gives the same',
-     'the day a plan comparison was captured', _RUN),
     ('index.html', ' 3 policy</a>, across <<days>> days at published Ju',
      "states the model window's day or interval count"),
     ('index.html', 'class="small">Five of <<days>> days lack a matching',
      "states the model window's day or interval count"),
-    ('index.html', 'ivery threshold, over <<start|iso>>–<<dsgs.end|iso>>. Dur',
-     'the part of the 2025 DSGS season inside the model window'),
-    ('index.html', 'ober DSGS season from <<start|iso>> through 2025-10',
-     'names a model-window day'),
-    ('index.html', '<tr><td><<start|monyr>>*</td><td>$20.25',
+    ('index.html', 'own partial season, <<dsgsstudy.start|iso>>–<<dsgs.end|iso>>. During',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
+    ('index.html', 'DSGS season from <<dsgsstudy.start|iso>> through <<dsgs.end|iso>>, which ends',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
+    ('index.html', '<tr><td><<start|monyr>>*</td><td>',
      'names the first or last calendar month of the model window'),
-    ('index.html', '<tr><td><<end|monyr>>*</td><td>$51.09',
+    ('index.html', '<tr><td><<end|monyr>>*</td><td>',
      'names the first or last calendar month of the model window'),
-    ('index.html', ' (~$274/mo), complete <<audit.days>>-day audit, June 27,',
-     'the audited-bill window, by its day count'),
-    ('index.html', 'ion schedules for the <<start|iso>>–<<dsgs.end|iso>> part',
-     'the part of the 2025 DSGS season inside the model window'),
-    ('index.html', 'enue of $97–$213 over <<start|iso>>–<<dsgs.end|iso>>, dep',
-     'the part of the 2025 DSGS season inside the model window'),
-    ('index.html', 'oss the model window, <<start|long>> to <<end|long>>. About 81%, or ',
-     'states the model window'),
-    ('index.html', 'covers August 2025 to July 2026 and measures en',
-     'the Tesla app Charge Stats window; data/extra_results.json records it'),
-    ('index.html', ' in the model window, <<start|long>> to <<end|long>>. The windows di',
+    ('index.html', ', complete <<audit.days>>-day audit, <<audit.start|long>>–<<audit.end|long>>.</b>',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', "for the backtest's own <<dsgsstudy.start|iso>>–<<dsgs.end|iso>> partial season",
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
+    ('index.html', 'own partial season, <<dsgsstudy.start|iso>>–<<dsgs.end|iso>>, depending',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
+    ('index.html', 'across the model window, <<start|long>> to <<end|long>>. About',
      'states the model window'),
     ('index.html', 'periods total exactly <<audit.days>> days. The longer pro',
      'the audited-bill window, by its day count'),
-    ('index.html', 'otals cover different <<days>>-day windows. Their ',
+    ('index.html', 'totals cover the same <<days>> days. Their difference',
      "states the model window's day or interval count"),
-    ('index.html', '="win"><td>2026 (thru <<end|md>>)</td><td>9,893<',
+    ('index.html', '="win"><td>2026 (thru <<end|md>>)</td>',
      'names the last model-window day'),
     ('index.html', ' six stored cases. On <<end|abbr>>, the margin abo',
      'names a model-window day'),
-    ('index.html', 's from Mar 1, 2026 to <<end|abbr>>. No recovery da',
+    ('index.html', ' on <<end|abbr>>. It is one of the six stored cases',
      'names a model-window day'),
-    ('index.html', 'ween Jun 29, 2026 and <<end|abbr>>, with a margin ',
-     'names a model-window day'),
-    ('index.html', 'he cost at $37,868 on <<end|abbr>>. It is one of t',
-     'names a model-window day'),
-    ('index.html', 'ue reaches $40,191 by <<end|abbr>> at the configur',
+    ('index.html', ' by <<end|abbr>> at the configured change date',
      'names a model-window day'),
     ('index.html', "f the analysis year's <<days>> days. Average grid i",
      "states the model window's day or interval count"),
-    ('index.html', 'xport channels); last <<days>> days analyzed.</li>',
-     "states the model window's day or interval count"),
-    ('index.html', ' periods and the full <<audit.days>> days. One statement ',
+    ('index.html', 'the <<days>> days from <<start|long>> to <<end|long>> are analyzed.</li>',
+     'states the model window'),
+    ('index.html', ' periods and the full <<audit.days>> days. The parser writes',
      'the audited-bill window, by its day count'),
     ('index.html', "f the analysis year's <<days>> days. Hourly kg/MWh ",
      "states the model window's day or interval count"),
     ('index.html', 'nct rate vintages and 365 days per cell. A spr',
      'the least number of days the rate-spread adequacy rule needs'),
-    ('index.html', 'demand, 5-min; 364 of <<days>> days in the analysis',
+    ('index.html', 'demand, 5-min; <<carbon.covered>> of <<days>> days in the analysis',
      "states the model window's day or interval count"),
     ('index.html', 'sis":{"window_start":"<<start|iso>>","window_end":"<<end|iso>>","interval_hour',
      'states the model window'),
@@ -2060,14 +2174,30 @@ SITES = [
      'names the first or last calendar month of the model window'),
     ('index.html', 'artial":true,"label":"<<end|monyr>>*"}],"home_stora',
      'names the first or last calendar month of the model window'),
-    ('reusable-prompt.md', 'for a partial season (<<start|iso>> to <<dsgs.end|iso>>);',
-     'the part of the 2025 DSGS season inside the model window'),
-    ('research/battery-research-notes.md', 'earch notes (captured Jul 24, 2026; Powerwall 3 ch',
-     'the day the notes were captured', _RUN),
-    ('research/battery-research-notes.md', 'entives status (as of Jul 2026)',
-     'the month the notes were written'),
-    ('research/extended-research-notes.md', 'tory, CEA, NEM 2.0) — July 2026',
-     'the month the notes were written'),
+    ('index.html', 'The bill audit covers <<audit.start|long>>–<<audit.end|long>>; each period',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', 'bill for <<audit.start|long>>–<<audit.end|long>>. The EV-TOU-5',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', 'the bill audit cover the same <<days>> days, so the pricing',
+     "states the model window's day or interval count"),
+    ('index.html', 'actual covers the same <<audit.days>> days, <<audit.start|long>>–<<audit.end|long>>, billed at each',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', 'actual covers the same days, <<audit.start|long>>–<<audit.end|long>>, at each',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', 'The model year ends on <<end|abbr>> and holds days',
+     'names a model-window day'),
+    ('index.html', 'billing periods, <<audit.start|long>> to <<audit.end|long>>. Those',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', '<<periods.start|long>> to <<periods.end|long>>, with no gap',
+     'states the span of the published bill periods', _PERIODS_END),
+    ('index.html', ' for <<audit.start|long>> to <<audit.end|long>>, or about',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', 'bill total for <<audit.start|long>>–<<audit.end|long>> in <a',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('index.html', ' for <<audit.start|long>>–<<audit.end|long>> (<a href="#s10">',
+     'states the audited-bill window', _AUDIT_SAME),
+    ('reusable-prompt.md', 'for a partial season (<<dsgsstudy.start|iso>> to <<dsgs.end|iso>>);',
+     "the part of the 2025 DSGS season inside the DSGS backtest's own study period"),
     ('research/privacy-linkage-review.md', 't_daily.csv` | Daily, <<days>> days | Yes | Daily p',
      "states the model window's day or interval count"),
     ('research/privacy-linkage-review.md', 'duction.csv` | Daily, <<days>> days plus total | Ye',
@@ -2076,22 +2206,17 @@ SITES = [
      "states the model window's day or interval count"),
     ('research/privacy-linkage-review.md', 'ily mean temperature, <<days>> days. Not household ',
      "states the model window's day or interval count"),
-    ('research/rates-reference.md', 'an analysis (captured July 24, 2026)',
-     'the day the rates were captured', _RUN),
-    ('research/rates-reference.md', '  unconfirmed; July 2026 bill reconstruc',
-     'the month of one reconstructed bill'),
-    ('research/rates-reference.md', 'rom My Energy Center (Jul 24, 2026)',
-     'the day the account facts were captured', _RUN),
-    ('research/sb868-portable-solar-storage.md', 'page manual, metadata 2025-07-25](https://ecoflo',
-     "a vendor manual's metadata date", {'window_date_is': 'a vendor document date; it is the day after the first window day'}),
+    ('research/sb868-portable-solar-storage.md', 'covers service dates from <<periods.start|iso>> through <<periods.end|iso>>, including',
+     'states the full service period span', _PERIODS_END),
+    ('research/sb868-portable-solar-storage.md', 'separate NBC comparison covers <<nbc.start|iso>> through <<nbc.end|iso>>.',
+     'states the span of bill periods checked for NBC',
+     {"window_date_is": "the end of the last bill period covered by the NBC comparison"}),
     ('research/sb868-portable-solar-storage.md', 'The comparison uses **<<start|iso>> through <<end|iso>>**, **<<intervals|comma>> meter intervals',
      'states the model window'),
     ('research/sb868-portable-solar-storage.md', 'itivity uses the same <<intervals|comma>> intervals from <<start|iso>> through <<end|iso>>. It keeps physi',
      'states the model window'),
     ('research/sb868-portable-solar-storage.md', 'fix bill. The partial <<start|monthyr>> and <<end|monthyr>> buckets stay se',
      'names the first or last calendar month of the model window'),
-    ('research/sdge-plan-comparison-capture.md', 'Captured: Jul 24, 2026, from My Energy',
-     'the day a plan comparison was captured', _RUN),
     ('research/sdge-plan-comparison-capture.md', 'prices the <<days>>-day interval window (<<start|iso>> to <<end|iso>>) at 6/1/2026 ta',
      'states the model window'),
 ]
@@ -2366,7 +2491,7 @@ def case_every_tracked_document_is_scanned():
 def case_every_other_window_is_read_from_its_source_and_used():
     f = facts(ROOT)
     _, used, a_sites, l_table, d_table, autos = _survey(ROOT, f, None)
-    named = set(autos)
+    named = {n for label in autos for n in label.split("+")}
     for _, spec, _ in ARTIFACT_RULES:
         named |= {m.group(1).split(".")[0] for t in spec[1]
                   if isinstance(t, str) for m in _PLACE.finditer(t)}
@@ -2604,19 +2729,48 @@ def case_a_new_generator_literal_is_reported():
 def case_a_new_or_reworded_document_statement_is_reported():
     f = facts(ROOT)
     win, bills = f["_win"], bill_dates(ROOT)
-    a, b = f["audit.start"], f["audit.end"]
+    # A named window whose two dates are not model-window dates: a range that
+    # equals it classifies itself. The fixed audit was that window until it
+    # came to cover the model window's own days (issue #325), so the window is
+    # found by rule, not by name.
+    edge = _edge(win)
+    name = next(n for n in OTHER_WINDOWS
+                if f[f"{n}.start"] != f[f"{n}.end"]
+                and not {f[f"{n}.start"], f[f"{n}.end"]} & edge)
+    a, b = f[f"{name}.start"], f[f"{name}.end"]
+    shared = "+".join(n for n in OTHER_WINDOWS
+                     if (f[f"{n}.start"], f[f"{n}.end"]) == (a, b))
     text = (f"The model covers {_fmt(win.start, 'long')} to "
             f"{_fmt(win.end, 'long')}, {win.days} days and {win.intervals:,} "
             f"intervals ({_fmt(win.start, 'monyr')} to "
             f"{_fmt(win.end, 'monyr')}).\n"
-            f"The audit covers {a.isoformat()} through {b.isoformat()}.\n"
+            f"A study covers {a.isoformat()} through {b.isoformat()}.\n"
             "An older study used 2021-01-01 through 2021-12-31.\n")
     occ, auto = scan_document("NEW.md", text, f, bills)
     assert sorted(o.kind for o in occ) == [
         "count", "count", "date", "date", "month", "month", "range"], occ
-    assert auto == {"audit": 1}, auto
+    assert auto == {shared: 1}, auto
     out, _, _ = check_text("NEW.md", text, occ, [], f, bills, "broken")
     assert [x.tag for x in out] == ["unlisted"] * 7, out
+    # A named window that DOES print a model-window date never classifies
+    # itself: each of its dates needs an entry, and an entry of another class
+    # is refused until it says why the date is not the window.
+    same = [n for n in OTHER_WINDOWS
+            if {f[f"{n}.start"], f[f"{n}.end"]} & {win.start, win.end}]
+    for n in same:
+        a, b = f[f"{n}.start"], f[f"{n}.end"]
+        text = f"That record covers {a.isoformat()} through {b.isoformat()}.\n"
+        occ, auto = scan_document("NEW.md", text, f, bills)
+        hits = sum(1 for d in (a, b) if d in edge)
+        assert [o.kind for o in occ] == ["date"] * hits and not auto, (n, occ, auto)
+        frag = f"covers <<{n}.start|iso>> through <<{n}.end|iso>>."
+        for opts, want in (({}, ["coincide"] * sum(
+                1 for d in (a, b) if d in (win.start, win.end))),
+                           ({"window_date_is": "another window, same day"}, [])):
+            got, _, _ = check_text("NEW.md", text, occ,
+                                   [("NEW.md", frag, "probe", opts)], f, bills,
+                                   "broken")
+            assert [x.tag for x in got] == want, (n, opts, got)
     # a listed site that is reworded, or whose date is changed, is reported
     readme = (ROOT / "README.md").read_text()
     mine = [e for e in SITES if e[0] == "README.md" and klass(e[1]) == "model"]
@@ -2634,7 +2788,10 @@ def case_a_new_or_reworded_document_statement_is_reported():
             label, found)
     return ("a new window statement (dates, month-years, day count, interval "
             "count) and a new foreign date range are each reported; a range "
-            "equal to a named other window classifies itself; a listed site "
+            f"equal to a named other window ({shared}) classifies itself; "
+            f"{len(same)} named window(s) that print a model-window date "
+            f"({', '.join(same) or 'none'}) need an entry for each date, and an "
+            "entry of another class is refused without its reason; a listed site "
             "with a changed value or changed wording is reported under its "
             "own entry")
 

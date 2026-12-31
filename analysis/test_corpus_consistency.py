@@ -40,7 +40,7 @@ searches for 29 does not see 31. Now:
                     must be found EXACTLY ONCE, and the derived value each figure
                     at it must equal. A reworded or removed sentence loses its
                     anchor and fails under its own id. Entries have separate
-                    derivations by kind: the FULL corpus, the FIXED 13-period
+                    derivations by kind: the FULL corpus, the FIXED
                     annual audit sample, derived subsets, the fixed statement
                     pair, the true-up years, and other datasets.
   check_census()    finds corpus-SHAPED claims by wording, whatever value they
@@ -190,7 +190,7 @@ FIXED_WINDOW = {
         "writes the corpus itself, plus electric_bill_summary.csv and "
         "gas_bill_summary.csv: the 12-statement annual summaries, pinned by "
         "SUMMARY_STATEMENTS_* in parse_bills.py"),
-    "reprice_by_vintage.py": "the 13-period annual bill audit (meta.bill_window)",
+    "reprice_by_vintage.py": "the fixed annual bill audit (meta.bill_window)",
     "gross_import_decomposition.py": "two named statements, 2024 vs 2026",
     "nem3_grandfathering.py": "reads electric_bill_summary.csv as context only",
     "package_results.py": (
@@ -199,7 +199,7 @@ FIXED_WINDOW = {
         "artifact at run time. Classified so the sweep below stays green whether "
         "or not that comment is present"),
     "behavior_rebuild.py": (
-        "cites the 13-period annual summary (electric_bill_summary.csv) as a "
+        "cites the fixed annual summary (electric_bill_summary.csv) as a "
         "labeled constant; reads no bill artifact at run time. Classified so "
         "the sweep below stays green whether or not that citation is present"),
 }
@@ -222,7 +222,7 @@ ISO = r"\d{4}-\d\d-\d\d"
 #   kind     corpus  the FULL published corpus (manifest + bill_periods_*.csv);
 #                    moves on every refresh.
 #            audit   the FIXED annual audit sample (data/electric_bill_summary.csv,
-#                    data/gas_bill_summary.csv): 13 periods on 12 statements. It
+#                    data/gas_bill_summary.csv). It
 #                    must NOT move with the corpus and has its own derivation.
 #            subset  a derived subset with its own artifact (the NBC periods the
 #                    interval export covers, data/nbc_bill_reconciliation.json).
@@ -313,7 +313,7 @@ SITES = (
      r"\((?P<g1>\d+)\-day audit\); the",
      {"g1": "audit_days"}),
     ("TECHNICAL.md:audit_first_iso:its-own-window", _T, "audit",
-     r"its own window: (?P<g1>\d{4}-\d\d-\d\d) to (?P<g2>\d{4}-\d\d-\d\d), "
+     r"its window: (?P<g1>\d{4}-\d\d-\d\d) to (?P<g2>\d{4}-\d\d-\d\d), "
      r"(?P<g3>\d+) days, (?P<g4>\d+) bill periods, source",
      {"g1": "audit_first_iso", "g2": "audit_last_iso", "g3": "audit_days", "g4":
       "audit_periods"}),
@@ -434,8 +434,8 @@ SITES = (
      r"claim: fitting all (?P<g1>\d+) real billed periods' own",
      {"g1": "gas_periods"}),
     ("TECHNICAL.md:gas_min_stmt_iso:statement-the-corpus", _T, "corpus",
-     r"Across the whole corpus the minimum is the (?P<g2>\d+)\-therm "
-     r"statement of (?P<g1>\d{4}-\d\d-\d\d), which",
+     r"The (?P<g2>\d+)\-therm statement of (?P<g1>\d{4}-\d\d-\d\d) is also the "
+     r"minimum of the whole corpus",
      {"g1": "gas_min_stmt_iso", "g2": "gas_min_therms"}),
     ("TECHNICAL.md:gas_audit_statements:restricted-throughout", _T, "audit",
      r"throughout to the (?P<g1>\d+) gas statements of the fixed audit "
@@ -448,22 +448,27 @@ SITES = (
      r"\(service (?P<g2>\d{4}-\d\d-\d\d) to (?P<g3>\d{4}-\d\d-\d\d)\) sum to",
      {"g1": "gas_audit_statements", "g2": "gas_audit_first_iso", "g3":
       "gas_audit_last_iso"}),
-    ("TECHNICAL.md:audit_first_iso:package-basis", _T, "audit",
-     r"billed baseline \$3,282 for service (?P<g1>\d{4}-\d\d-\d\d) through "
-     r"(?P<g2>\d{4}-\d\d-\d\d), a different window",
-     {"g1": "audit_first_iso", "g2": "audit_last_iso"}),
+    ("TECHNICAL.md:audit_days:package-basis", _T, "audit",
+     r"and the actual (?P<g1>\d+)\-day billed baseline",
+     {"g1": "audit_days"}),
     ("TECHNICAL.md:audit_first_iso:non-comparable-actual", _T, "audit",
-     r"\$3,282 actual \(service (?P<g1>\d{4}-\d\d-\d\d) to "
-     r"(?P<g2>\d{4}-\d\d-\d\d), billed at each",
+     r"actual \(service (?P<g1>\d{4}-\d\d-\d\d) to "
+     r"(?P<g2>\d{4}-\d\d-\d\d), billed at each period's own rates\),",
      {"g1": "audit_first_iso", "g2": "audit_last_iso"}),
     ("TECHNICAL.md:audit_statements:fixed-statement-audit", _T, "audit",
      r"share of the fixed (?P<g1>\d+)\-statement audit of actual bills \(service "
      r"(?P<g2>\d{4}-\d\d-\d\d) to (?P<g3>\d{4}-\d\d-\d\d)\) and of",
      {"g1": "audit_statements", "g2": "audit_first_iso", "g3": "audit_last_iso"}),
     ("TECHNICAL.md:audit_statements:not-the-latest", _T, "audit",
-     r"so it is not the latest (?P<g1>\d+) statements in "
+     r"and not as the latest (?P<g1>\d+) statements in "
      r"`data/bill_periods_electric\.csv`",
      {"g1": "audit_statements"}),
+    ("TECHNICAL.md:audit_statements:most-recent", _T, "audit",
+     r"the list holds the (?P<g1>\d+) most recent statements "
+     r"\((?P<g2>\d{4}-\d\d-\d\d) through (?P<g3>\d{4}-\d\d-\d\d), "
+     r"`window_statements`\)",
+     {"g1": "audit_statements", "g2": "audit_stmt_first_iso", "g3":
+      "audit_stmt_last_iso"}),
     ("TECHNICAL.md:audit_first_iso:over-the-audit-window", _T, "audit",
      r"Over the audit window \(service (?P<g1>\d{4}-\d\d-\d\d) to "
      r"(?P<g2>\d{4}-\d\d-\d\d)\) the strict floor",
@@ -472,9 +477,11 @@ SITES = (
      r"validation\.\*\* All (?P<g1>\d+) detailed electric bills were",
      {"g1": "audit_statements"}),
     ("TECHNICAL.md:audit_days:giving-complete", _T, "audit",
-     r"it, giving a complete (?P<g1>\d+)\-day actual of \*\*\$3,282/yr\*\* "
-     r"\((?P<g2>\d+) statements, (?P<g3>\d+) billing periods; see",
-     {"g1": "audit_days", "g2": "audit_statements", "g3": "audit_periods"}),
+     r"it, giving a complete (?P<g1>\d+)\-day actual of",
+     {"g1": "audit_days"}),
+    ("TECHNICAL.md:audit_statements:giving-complete-counts", _T, "audit",
+     r"/yr\*\* \((?P<g2>\d+) statements, (?P<g3>\d+) billing periods; see",
+     {"g2": "audit_statements", "g3": "audit_periods"}),
     ("TECHNICAL.md:audit_periods:over-all", _T, "audit",
      r"it over all (?P<g1>\d+) billing periods, against",
      {"g1": "audit_periods"}),
@@ -526,22 +533,20 @@ SITES = (
     ("TECHNICAL.md:audit_periods:the-window-covers", _T, "audit",
      r"the window covers (?P<g1>\d+) periods\)\. The window is",
      {"g1": "audit_periods"}),
-    ("README.md:audit_fee_periods:fixed-charges-billed", _R, "audit",
-     r"Monthly Service Fee in (?P<g1>\d+) periods, then \$213\.43 of the per\-day Base "
-     r"Services Charge that replaced it in (?P<g2>\d+) periods\)",
-     {"g1": "audit_fee_periods", "g2": "audit_bsc_periods"}),
-    ("TECHNICAL.md:audit_fee_periods:fee-and-daily-charge", _T, "audit",
-     r"audit window, (?P<g1>\d+) of (?P<g0>\d+) periods billed the flat Monthly Service Fee "
-     r"\(`strictly_irreducible_monthly_service_fee_usd` = \$50\.67\) and (?P<g2>\d+) "
-     r"billed the per\-day",
-     {"g0": "audit_periods", "g1": "audit_fee_periods", "g2": "audit_bsc_periods"}),
+    # The sentence for an audit in which no period billed the flat fee. An audit
+    # that holds both kinds needs another sentence, and this anchor is then lost.
+    ("README.md:audit_bsc_periods:fixed-charges-billed", _R, "audit",
+     r"of the per\-day Base Services Charge in (?P<g2>\d+) periods; no audit period "
+     r"billed the flat Monthly Service Fee",
+     {"g2": "audit_bsc_periods"}),
+    ("TECHNICAL.md:audit_bsc_periods:fee-and-daily-charge", _T, "audit",
+     r"In the audit window, all (?P<g2>\d+) periods billed the per\-day Base "
+     r"Services Charge",
+     {"g2": "audit_bsc_periods"}),
     ("TECHNICAL.md:audit_first_iso:month-level-detail", _T, "audit",
      r"fixed bill audit's periods \(service (?P<g1>\d{4}-\d\d-\d\d) to "
      r"(?P<g2>\d{4}-\d\d-\d\d)\) and are not the trigger",
      {"g1": "audit_first_iso", "g2": "audit_last_iso"}),
-    ("TECHNICAL.md:audit_periods:periods-billed-the", _T, "audit",
-     r"of (?P<g1>\d+) periods billed the flat Monthly",
-     {"g1": "audit_periods"}),
     ("TECHNICAL.md:e_periods:statement-the", _T, "corpus",
      r"No statement in the (?P<g1>\d+)\-period corpus ever prints",
      {"g1": "e_periods"}),
@@ -579,19 +584,19 @@ SITES = (
      {"g1": "cca_periods"}),
     ("index.html:audit_first:bill-for", _I, "audit",
      r"bill for (?P<g1>[A-Z][a-z]+ \d{1,2}, \d{4})–(?P<g2>[A-Z][a-z]+ "
-     r"\d{1,2}, \d{4})\. The EV\-TOU\-5 total with a battery",
+     r"\d{1,2}, \d{4})\. The EV\-TOU\-5 and",
      {"g1": "audit_first", "g2": "audit_last"}),
     ("index.html:audit_days:complete", _I, "audit",
      r"complete (?P<g1>\d+)\-day audit, (?P<g2>[A-Z][a-z]+ \d{1,2}, "
      r"\d{4})–(?P<g3>[A-Z][a-z]+ \d{1,2}, \d{4})\.</b> The",
      {"g1": "audit_days", "g2": "audit_first", "g3": "audit_last"}),
-    ("index.html:audit_first:actual-covers", _I, "audit",
-     r"actual covers (?P<g1>[A-Z][a-z]+ \d{1,2}, \d{4})–(?P<g2>[A-Z][a-z]+ "
-     r"\d{1,2}, \d{4}), a",
-     {"g1": "audit_first", "g2": "audit_last"}),
-    ("index.html:audit_first:different-window", _I, "audit",
-     r"different window, (?P<g1>[A-Z][a-z]+ \d{1,2}, "
-     r"\d{4})–(?P<g2>[A-Z][a-z]+ \d{1,2}, \d{4}), and is not",
+    ("index.html:audit_days:actual-covers-same-days", _I, "audit",
+     r"actual covers the same (?P<g0>\d+) days, (?P<g1>[A-Z][a-z]+ \d{1,2}, "
+     r"\d{4})–(?P<g2>[A-Z][a-z]+ \d{1,2}, \d{4}), billed at each",
+     {"g0": "audit_days", "g1": "audit_first", "g2": "audit_last"}),
+    ("index.html:audit_first:actual-covers-same", _I, "audit",
+     r"actual covers the same days, (?P<g1>[A-Z][a-z]+ \d{1,2}, "
+     r"\d{4})–(?P<g2>[A-Z][a-z]+ \d{1,2}, \d{4}), at each",
      {"g1": "audit_first", "g2": "audit_last"}),
     ("index.html:cca_days:bill-rates-across", _I, "corpus",
      r"comparison uses same\-date bill rates across (?P<g1>\d+) days\. The CCA",
@@ -711,7 +716,7 @@ SITES = (
      {"g1": "nbc_periods", "g2": "nbc_days"}),
     ("index.html:audit_statements:reads", _I, "audit",
      r"reads (?P<g1>\d+) detailed electric statements covering (?P<g2>\d+) "
-     r"billing periods and the full (?P<g3>\d+) days\. One",
+     r"billing periods and the full (?P<g3>\d+) days\. The parser",
      {"g1": "audit_statements", "g2": "audit_periods", "g3": "audit_days"}),
     ("index.html:audit_first:for+", _I, "audit",
      r"for (?P<g1>[A-Z][a-z]+ \d{1,2}, \d{4})–(?P<g2>[A-Z][a-z]+ \d{1,2}, "
@@ -767,13 +772,17 @@ SITES = (
      r"\(a (?P<g3>\d+)\-day stub then a (?P<g4>\d+)\-day remainder\)",
      {"g1": "stub_stmt_iso", "g2": "stub_periods", "g3": "stub_days_1", "g4":
       "stub_days_2"}),
-    ("TECHNICAL.md:stub_stmt_iso:splits-into", _T, "corpus",
-     r"statements; (?P<g1>\d{4}-\d\d-\d\d) splits into (?P<g2>\w+) periods, both",
-     {"g1": "stub_stmt_iso", "g2": "stub_periods"}),
     ("TECHNICAL.md:rc_before:residual-concentration", _T, "audit",
      r"falls in the (?P<g1>\d+) periods ending before (?P<g2>\d{4}-\d\d-\d\d), and "
      r"the (?P<g3>\d+) periods ending on or after",
      {"g1": "rc_before", "g2": "rc_date_iso", "g3": "rc_after"}),
+    ("TECHNICAL.md:rc_before:reconciliation", _T, "audit",
+     r"falls in the (?P<g1>\d+) periods that end before (?P<g2>\d{4}-\d\d-\d\d), "
+     r"and",
+     {"g1": "rc_before", "g2": "rc_date_iso"}),
+    ("TECHNICAL.md:rc_after:reconciliation", _T, "audit",
+     r"falls in the (?P<g3>\d+) periods that end on or after that date",
+     {"g3": "rc_after"}),
     ("TECHNICAL.md:gas_evidence_n:read-directly", _T, "subset",
      r"charges\.\*\* (?P<g1>\w+) real gas bill PDFs were read directly \(a "
      r"(?P<g2>\d+)\-therm summer statement and a (?P<g3>\d+)\-therm winter "
@@ -786,8 +795,8 @@ SITES = (
      {"g1": "gas_match_stmt_iso", "g2": "gas_match_first_iso", "g3":
       "gas_match_last_iso"}),
     ("TECHNICAL.md:tu_audit_first_n:straddle", _T, "trueup",
-     r"\(its first (?P<g1>\d+) periods print true\-up date (?P<g2>\d+/\d+/\d+), its "
-     r"last (?P<g3>\d+) print (?P<g4>\d+/\d+/\d+)\)",
+     r"\(its first (?P<g1>\d+) period prints true\-up date (?P<g2>\d+/\d+/\d+), "
+     r"its last (?P<g3>\d+) print (?P<g4>\d+/\d+/\d+)\)",
      {"g1": "tu_audit_first_n", "g2": "tu_audit_first_mdy", "g3": "tu_audit_last_n",
       "g4": "tu_audit_last_mdy"}),
     ("TECHNICAL.md:tu_done_n:complete-year", _T, "trueup",
@@ -830,8 +839,8 @@ SITES = (
      r"(?P<g2>[A-Z][a-z]+ \d{1,2}, \d{4})\.",
      {"g1": "settle_first", "g2": "settle_last"}),
     ("index.html:rc_before:before-window-change", _I, "audit",
-     r"falls in the (?P<g1>\w+) periods before the (?P<g2>[A-Z][a-z]+ \d{1,2}, "
-     r"\d{4}) window change",
+     r"falls in the (?P<g1>\w+) periods that end before the (?P<g2>[A-Z][a-z]+ "
+     r"\d{1,2}, \d{4}) window change",
      {"g1": "rc_before", "g2": "rc_date"}),
     ("index.html:tesla_first_month:charge-stats-covers", _I, "other",
      r"Tesla Charge Stats covers (?P<g1>[A-Z][a-z]+ \d{4}) to (?P<g2>[A-Z][a-z]+ "
@@ -862,12 +871,50 @@ SITES = (
     ("sb868-portable-solar-storage.md:e_period_first_iso:boundary", _SB, "corpus",
      rf"covers service dates from (?P<g1>{ISO}) through (?P<g2>{ISO}), including",
      {"g1": "e_period_first_iso", "g2": "e_period_last_iso"}),
+    ("sb868-portable-solar-storage.md:nbc_days:comparison", _SB, "subset",
+     r"The NBC comparison spans (?P<g1>\d+) days\.", {"g1": "nbc_days"}),
     ("sb868-portable-solar-storage.md:nbc_first_iso:comparison", _SB, "subset",
      rf"separate NBC comparison covers (?P<g1>{ISO}) through (?P<g2>{ISO})\.",
      {"g1": "nbc_first_iso", "g2": "nbc_last_iso"}),
     ("service-voltage.md:voltage_first_iso:frozen-study", _SV, "other",
      rf"The frozen study covers (?P<g1>{ISO}) through (?P<g2>{ISO}) in America",
      {"g1": "voltage_first_iso", "g2": "voltage_last_iso"}),
+    # -- issue #325: statements the re-based documents make ---------------------
+    ("TECHNICAL.md:audit_last_label:summary-example", _T, "audit",
+     r"keys `period` \(e\.g\. `\"(?P<g1>\d+/\d+/\d+ - \d+/\d+/\d+)\"`\)",
+     {"g1": "audit_last_label"}),
+    ("TECHNICAL.md:audit_bsc_periods:every-audit-period", _T, "audit",
+     r"every one of the (?P<g1>\d+) audit periods billed the per\-day Base "
+     r"Services Charge",
+     {"g1": "audit_bsc_periods"}),
+    ("TECHNICAL.md:audit_days:audit-years-days", _T, "audit",
+     r"of the audit year's (?P<g1>\d+) days: this household",
+     {"g1": "audit_days"}),
+    ("TECHNICAL.md:unpriced_periods:periods-from", _T, "audit",
+     rf"fall in the (?P<g1>\w+) periods from (?P<g2>{ISO}) to (?P<g3>{ISO}), "
+     r"`per_period",
+     {"g1": "unpriced_periods", "g2": "unpriced_first_iso", "g3":
+      "unpriced_last_iso"}),
+    ("TECHNICAL.md:unpriced_periods:first-audit-periods", _T, "audit",
+     rf"fall in the first (?P<g1>\w+) audit periods, (?P<g2>{ISO}) to "
+     rf"(?P<g3>{ISO}); the other",
+     {"g1": "unpriced_periods", "g2": "unpriced_first_iso", "g3":
+      "unpriced_last_iso"}),
+    ("TECHNICAL.md:rc_before:same-periods", _T, "audit",
+     r"The same (?P<g1>\d+) periods also hold all",
+     {"g1": "rc_before"}),
+    ("TECHNICAL.md:dsgs_study_days:own-period", _T, "other",
+     rf"its own period: the (?P<g1>\d+) days (?P<g2>{ISO}) through (?P<g3>{ISO}) "
+     r"\(`STUDY_START`",
+     {"g1": "dsgs_study_days", "g2": "dsgs_study_first_iso", "g3":
+      "dsgs_study_last_iso"}),
+    ("TECHNICAL.md:meter_export_first_iso:export-used", _T, "other",
+     rf"The export used here covers (?P<g1>{ISO}) through (?P<g2>{ISO}) "
+     r"\(`data/gross_import_decomposition\.json`",
+     {"g1": "meter_export_first_iso", "g2": "meter_export_last_iso"}),
+    ("index.html:audit_days:model-and-audit-same-days", _I, "audit",
+     r"the bill audit cover the same (?P<g1>\d+) days, so",
+     {"g1": "audit_days"}),
 )
 
 SITE_KINDS = {"corpus", "audit", "subset", "audit+corpus", "pair", "trueup",
@@ -972,9 +1019,30 @@ _TOU = ("wording: the number of TOU periods in a tariff (a 2-period or 3-period 
         "plan), a property of the rate schedule, not a count of bills")
 _METER = ("derived: the meter analysis window of data/behavior_rebuild.json "
           "(interval data), not the bill corpus")
-_DSGS = ("derived: the observed DSGS partial season, from the meter window's "
-         "first day to the last event date in data/dsgs_vpp_backtest.json "
-         "(events_in_window.dates); not the bill corpus")
+_METER_AND_AUDIT = (
+    "derived: the meter analysis window of data/behavior_rebuild.json (interval "
+    "data), not the bill corpus. The fixed bill audit covers the same days on "
+    "this tree, so each sentence that states the audit prints the same range; "
+    "its dates are derived at the audit sites, which own those places")
+_DSGS = ("derived: the observed DSGS partial season, from the first day of the "
+         "backtest's own study period (measured_window.start) to the last event "
+         "date (events_in_window.dates) in data/dsgs_vpp_backtest.json; not the "
+         "bill corpus and not the model year")
+_DSGS_STUDY = ("derived: the DSGS backtest's own study period, measured_window in "
+               "data/dsgs_vpp_backtest.json; not the bill corpus and not the "
+               "model year")
+_SOIL_STUDY = ("derived: the soiling study's own window, meta.window in "
+               "data/soiling_results.json; not the bill corpus and not the "
+               "model year")
+_SAMPLE_STUDY = ("derived: the retired sample-day carbon study's own period, "
+                 "household_inputs.window in data/carbon_results.json; not the "
+                 "bill corpus and not the model year")
+_MODEL_END = ("derived: the last day of the meter analysis window of "
+              "data/behavior_rebuild.json, named alone (the day a model figure "
+              "is valued on, or the day the model year ends). The published "
+              "bill periods end on the same day on this tree, so the census "
+              "finds the date by its value; the sentence states nothing about "
+              "the bill corpus")
 _STUB = ("wording: refers to the one statement that carries two billing periods "
          "(a stub cycle). The statement, its period count and its day counts are "
          "derived at the stub_* sites")
@@ -983,12 +1051,10 @@ _MONTHS = ("wording: a count of MONTHS ('12 months of bills'), the length of "
            "periods. The statement and period counts beside it have their own "
            "audit sites")
 _LIFETIME_CROSSING = (
-    "pinned: the earliest and latest gross-cost crossing date over the stored "
+    "derived: the earliest and latest gross-cost crossing date over the stored "
     "cases of the lifetime model, gross_recovery.crossing_date_earliest and "
     "crossing_date_latest in data/lifetime_payback.json. A range of model "
-    "results, not the bill corpus. Source to read: those two fields; "
-    "test_technical_figures.py and test_report_consistency.py bind the text to "
-    "them")
+    "results, not the bill corpus")
 _LIFETIME_CHANGE = (
     "pinned: the tariff-change dates the committed evidence cannot separate in "
     "one scenario of the lifetime model, tou_change.unseparated_dates in "
@@ -1066,31 +1132,108 @@ EXEMPT = (
      "history: the size of the corpus before and after the extension of "
      "2026-07-27. No tracked file records a past corpus size (the manifest "
      "holds the current one only). Source to read: the commit of that date"),
-    (_T, r"The audit initially covered 338 days \(\$3,004\) with a 27-day gap", 1,
-     "history: the first audit's day coverage, superseded in the same sentence "
-     "by the current figure (which has its own audit sites). No tracked file "
-     "records the superseded audit. Source to read: the commit that closed the "
-     "gap"),
     # -- the meter window and other datasets ---------------------------------
-    (_R, r"<<model_first>>–<<model_last>>", 1, _METER),
-    (_T, r"<<model_first_iso>>(?: through | to |\.\.| \.\. )<<model_last_iso>>",
-     10, _METER),
+    (_R, r"<<model_first>>–<<model_last>>", 2, _METER_AND_AUDIT),
+    (_R, r"study's own window of <<soil_first_iso>> to <<soil_last_iso>>", 1,
+     _SOIL_STUDY),
+    (_R, r"backtest's own period of <<dsgs_study_first_iso>> to "
+         r"<<dsgs_study_last_iso>>", 1, _DSGS_STUDY),
+    (_G, r"on its own window of <<soil_first_iso>> to <<soil_last_iso>>", 1,
+     _SOIL_STUDY),
+    # 27 places: 17 state the model window and 10 state the fixed electric or
+    # gas audit, which covers the same days; an audit site owns each of the 10.
+    (_T, r"<<model_first_iso>>(?: through | to |\.\.| \.\. | → )<<model_last_iso>>",
+     27, _METER_AND_AUDIT),
+    (_T, r"through <<model_last_iso>>, and comes to", 1, _MODEL_END),
+    (_T, r"the margin on <<model_last_iso>> ranges from", 1, _MODEL_END),
+    (_T, r"on <<model_last_iso>>, a margin of", 1, _MODEL_END),
+    (_T, r"ends on <<model_last_iso>> \(`stored_period`", 1, _MODEL_END),
+    (_T, r"model window \(<<model_last_iso>>\)", 1, _MODEL_END),
+    (_T, r"production through <<model_last_iso>> is worth", 1, _MODEL_END),
+    (_T, r"on <<model_last_iso>>\. It is", 1, _MODEL_END),
+    (_T, r"the margin on <<model_last_iso>> runs from", 1, _MODEL_END),
+    (_T, r"by <<model_last_iso>> with the configured", 1, _MODEL_END),
+    (_T, r"year ends on <<model_last_iso>>, after the capture", 1, _MODEL_END),
+    (_T, r"the two periods share <<model_first_iso>> to <<soil_last_iso>>", 1,
+     "wording: 'two' counts the model year and the soiling study's own period, "
+     "not billing periods. The span is derived: the days those two share, from "
+     "the first day of the meter window (data/behavior_rebuild.json) to the "
+     "last day of meta.window in data/soiling_results.json"),
+    (_T, r"two inputs cover different periods", 1,
+     "wording: the plan tool's capture and the script's model window, the two "
+     "inputs of one comparison. 'periods' is their twelve-month spans, not "
+     "billing periods"),
+    # -- studies that keep their own period (issue #325) ----------------------
+    (_T, r"export of its own study period, "
+         r"<<dsgs_study_first_iso>>\.\.<<dsgs_study_last_iso>>", 1, _DSGS_STUDY),
+    (_T, r"DSGS study's own period "
+         r"<<dsgs_study_first_iso>>\.\.<<dsgs_study_last_iso>>, which is not the "
+         r"model year", 1, _DSGS_STUDY),
+    (_T, r"The study covers its own period, <<soil_first_iso>> to "
+         r"<<soil_last_iso>> \(`meta\.window`\)", 1, _SOIL_STUDY),
+    (_T, r"the study's own window, <<soil_first_iso>> to <<soil_last_iso>>, "
+         r"sources", 1, _SOIL_STUDY),
+    (_T, r"a record of its own period, <<soil_first_iso>> to <<soil_last_iso>>\)",
+     1, _SOIL_STUDY),
+    (_T, r"the soiling study's own period, <<soil_first_iso>> to "
+         r"<<soil_last_iso>>, which is not the model year", 1, _SOIL_STUDY),
+    (_T, r"keeps its own period, <<soil_first_iso>>\.\.<<soil_last_iso>>\. Result",
+     1, _SOIL_STUDY),
+    (_T, r"own period is <<soil_first_iso>>\.\.<<soil_last_iso>>, not the model "
+         r"year", 1, _SOIL_STUDY),
+    (_T, r"days inside the study's own period, <<sample_first_iso>> to "
+         r"<<sample_last_iso>> \(`household_inputs\.window`", 1, _SAMPLE_STUDY),
+    (_T, r"for the study's own period <<sample_first_iso>> to "
+         r"<<sample_last_iso>>\)", 1, _SAMPLE_STUDY),
+    (_T, r"control year, <<clean_last_year_first_iso>> to "
+         r"<<clean_last_year_last_iso>>", 1,
+     "derived: the rows of the last control year in the panel-cleaning study's "
+     "daily record, the first and last date of the calendar year of the last "
+     "row of data/cleaning_study_daily.csv; production days, not the bill "
+     "corpus"),
+    (_T, r"It keeps its own study period, 2025-07-24\.\.2026-07-23, which is not "
+         r"the model window", 1,
+     "pinned: the period of the archived weather regression. "
+     "data/weather_results.json records no window and no committed script "
+     "reproduces the artifact, so no tracked file derives these two dates; not "
+     "the bill corpus. Source to read: the commit that archived the artifact"),
     (_T, r"<<model_first>>(?:–| through )<<model_last>>", 2, _METER),
-    (_I, r"<<model_first>> to <<model_last>>", 3, _METER),
+    # 5 places: 3 state the model window and 2 state the fixed audit, which
+    # covers the same days; an audit site owns each of the 2.
+    (_I, r"<<model_first>> to <<model_last>>", 5, _METER_AND_AUDIT),
+    (_I, r"<<model_first_abbr>> → <<model_last_abbr>>", 1, _METER),
+    (_I, r"\"window_start\":\"<<model_first_iso>>\",\"window_end\":"
+         r"\"<<model_last_iso>>\"", 1, _METER),
+    (_I, r"On <<model_last_abbr>>, their margins", 1, _MODEL_END),
+    (_I, r"above it by <<model_last_abbr>>; no recovery", 1, _MODEL_END),
+    (_I, r"The model year ends on <<model_last_abbr>> and holds", 1, _MODEL_END),
+    (_I, r"On <<model_last_abbr>>, the margin", 1, _MODEL_END),
+    (_I, r"on <<model_last_abbr>>\. It is", 1, _MODEL_END),
+    (_I, r"by <<model_last_abbr>> at the configured", 1, _MODEL_END),
+    (_I, r"the two totals price different twelve-month periods", 1,
+     "wording: the plan tool's total and the model's total, each over twelve "
+     "months. 'twelve-month' is the length of each span, not a count of billing "
+     "periods"),
+    (_I, r"keeps its own load period, <<dsgs_study_first_iso>> through "
+         r"<<dsgs_study_last_iso>>", 1, _DSGS_STUDY),
+    (_I, r"soiling study's own year, <<soil_first>> to <<soil_last>>", 1,
+     _SOIL_STUDY),
+    (_I, r"no usable day for <<caiso_gap_first_iso>> to <<caiso_gap_last_iso>>", 1,
+     "derived: the longest run of consecutive days the grid-carbon study could "
+     "not measure, from coverage.missing_dates in "
+     "data/carbon_fullyear_results.json; days of grid data, not the bill "
+     "corpus"),
     (_SB, r"<<model_first_iso>> through <<model_last_iso>>", 2, _METER),
     (_PC, r"<<model_first_iso>> to <<model_last_iso>>", 1, _METER),
-    (_T, r"The export used here covers 2025-06-27 through 2026-07-26", 1,
-     "pinned: the extent of the raw interval export the meter window was cut "
-     "from. The export is private; data/gross_import_decomposition.json "
-     "meta.data_sources records this extent as text. Source to read: that "
-     "field, and the Green Button export under private/1-raw-data/"),
-    (_T, r"<<model_first_iso>>(?:\.\.| through )<<dsgs_last_iso>>", 6, _DSGS),
-    (_I, r"<<model_first_iso>>(?:–| through )<<dsgs_last_iso>>", 4, _DSGS),
-    (_G, r"<<model_first_iso>>–<<dsgs_last_iso>>", 1, _DSGS),
-    (_RP, r"<<model_first_iso>> to <<dsgs_last_iso>>", 1, _DSGS),
+    (_T, r"<<dsgs_study_first_iso>>(?:\.\.| through )<<dsgs_last_iso>>", 6, _DSGS),
+    (_I, r"<<dsgs_study_first_iso>>(?:–| through )<<dsgs_last_iso>>", 4, _DSGS),
+    (_G, r"<<dsgs_study_first_iso>>–<<dsgs_last_iso>>", 1, _DSGS),
+    (_RP, r"<<dsgs_study_first_iso>> to <<dsgs_last_iso>>", 1, _DSGS),
     # -- the lifetime model's stored cases (data/lifetime_payback.json) -------
-    (_T, r"2026-03-01 to 2026-07-23", 2, _LIFETIME_CROSSING),
-    (_I, r"Mar 1, 2026 to Jul 23, 2026", 2, _LIFETIME_CROSSING),
+    (_T, r"<<life_cross_first_iso>> to <<life_cross_last_iso>>", 2,
+     _LIFETIME_CROSSING),
+    (_I, r"<<life_cross_first_abbr>> to <<life_cross_last_abbr>>", 2,
+     _LIFETIME_CROSSING),
     (_T, r"2026-02-28 to 2026-05-01", 3, _LIFETIME_CHANGE),
     (_I, r"Feb 28, 2026 to May 1, 2026", 1, _LIFETIME_CHANGE),
     (_T, r"2026-02-28 to 2026-03-02", 1, _LIFETIME_CHANGE),
@@ -1164,7 +1307,7 @@ ARTIFACT_SITES = (
      r"the corpus starts (?P<a>\d+/\d+/\d+),",
      {"a": "e_period_first_mdy"}),
     ("irreducible_bill.json:string:window-periods", _IB, "audit",
-     r"of (?P<a>\d+) periods in this window billed the",
+     r"All (?P<a>\d+) periods in this window billed the per-day Base",
      {"a": "audit_periods"}),
     ("tou_spread.json:string:corpus-days", _TS, "corpus",
      rf"(?P<a>\d+) of (?P<b>\d+) corpus days \((?P<c>{ISO})\.\.(?P<d>{ISO})\)",
@@ -1183,17 +1326,18 @@ ARTIFACT_SITES = (
     ("irreducible_bill.json:string:audit-service-window", _IB, "audit",
      rf"months of statements, service (?P<a>{ISO}) through (?P<b>{ISO}): every",
      {"a": "audit_first_iso", "b": "audit_last_iso"}),
-    ("irreducible_bill.json:string:audit-fee-periods", _IB, "audit",
-     r"Monthly Service Fee in (?P<a>\d+) periods plus",
-     {"a": "audit_fee_periods"}),
+    # The generator writes this sentence only for an audit in which no period
+    # billed the flat fee; an audit that holds both kinds gets another sentence,
+    # and this anchor is then not found.
     ("irreducible_bill.json:string:audit-daily-charge-periods", _IB, "audit",
-     r"which replaced that fee, in (?P<a>\d+) periods\. In",
+     r"per-day Base Services Charge in (?P<a>\d+) periods, the only fixed charge",
      {"a": "audit_bsc_periods"}),
     ("irreducible_bill.json:string:audit-straddles-true-up-years", _IB, "audit",
      rf"fixed bill audit, service (?P<a>{ISO}) through (?P<b>{ISO}), which straddles",
      {"a": "audit_first_iso", "b": "audit_last_iso"}),
     ("behavior_rebuild.json:string:audit-window", _BR, "audit",
-     rf"\((?P<a>\d+) bill periods, (?P<b>{ISO}) through (?P<c>{ISO}), not this",
+     rf"\((?P<a>\d+) bill periods, (?P<b>{ISO}) through (?P<c>{ISO}); "
+     r"data/electric_bill_summary\.csv",
      {"a": "audit_periods", "b": "audit_first_iso", "c": "audit_last_iso"}),
     ("reprice_by_vintage.json:string:source-periods", _RV, "audit",
      r"\((?P<a>\d+)-period corpus, cross-checked against",
@@ -1204,6 +1348,9 @@ ARTIFACT_SITES = (
     ("reprice_by_vintage.json:string:adder-flat-periods", _RV, "audit",
      r"across all (?P<a>\d+) periods, which is the evidence",
      {"a": "audit_periods"}),
+    ("reprice_by_vintage.json:string:fixed-charge-periods", _RV, "audit",
+     r"every one of its (?P<a>\d+) periods billed the per-day Base",
+     {"a": "audit_bsc_periods"}),
     ("reprice_by_vintage.json:string:unpriced-periods", _RV, "audit",
      r"across the (?P<a>\d+)-period corpus \(totaling",
      {"a": "audit_periods"}),
@@ -1228,23 +1375,40 @@ def _gas_usage_rank(record, f):
     def rank(values):
         return str(1 + sum(1 for v in values if v > own))
     return {"t": f"{own:g}", "r": rank(therms.values()), "n": str(len(therms)),
-            "lo": f"{min(therms.values()):g}", "hi": f"{max(therms.values()):g}",
-            "wr": rank(window), "wn": str(len(window)),
+            "lo": f"{min(therms.values()):g}", "hi": f"{max(therms.values()):g}"}
+
+
+def _gas_window_rank(record, f):
+    """The rank a gas bill-evidence note states inside the fixed annual window.
+    None for a statement outside that window: its note states no such rank, and
+    a note that states one anyway is reported."""
+    if record["statement_date"] not in f["gas_audit_dates"]:
+        return None
+    therms = {r["statement_date"]: float(r["therms"]) for r in f["gas_rows"]}
+    own = therms[record["statement_date"]]
+    window = [therms[d] for d in f["gas_audit_dates"]]
+    return {"wr": str(1 + sum(1 for v in window if v > own)), "wn": str(len(window)),
             "wlo": f"{min(window):g}", "whi": f"{max(window):g}"}
 
 
 # A claim every RECORD of a list repeats about itself.
 # (id, file, key-path pattern, anchor, fn(record, facts) -> {group: value}).
 # The anchor must match exactly once in EVERY string the key path selects, and at
-# least one string must be selected.
+# least one string must be selected. A derive function that returns None says the
+# record does not state the claim (a statement outside the fixed annual window
+# states no rank inside it): the anchor must then NOT match in that string.
 ARTIFACT_RECORD_SITES = (
     ("all_electric_endgame.json:string:bill-evidence-rank", _AE,
      r"fixed_charge_check\.bill_evidence\.\d+\.note",
      r"a (?P<t>\d+)-therm statement, usage rank (?P<r>\d+) of (?P<n>\d+) parsed "
      r"statements \(1 is the highest; the corpus runs from (?P<lo>\d+) to "
-     r"(?P<hi>\d+) therms\) and rank (?P<wr>\d+) of the (?P<wn>\d+) in the fixed "
-     r"annual window \((?P<wlo>\d+) to (?P<whi>\d+) therms\)",
+     r"(?P<hi>\d+) therms\)",
      _gas_usage_rank),
+    ("all_electric_endgame.json:string:bill-evidence-window-rank", _AE,
+     r"fixed_charge_check\.bill_evidence\.\d+\.note",
+     r"therms\) and rank (?P<wr>\d+) of the (?P<wn>\d+) in the fixed "
+     r"annual window \((?P<wlo>\d+) to (?P<whi>\d+) therms\)",
+     _gas_window_rank),
 )
 # AN ARTIFACT EXEMPTION IS BOUNDED (issue #324). It used to be checked for
 # presence only, under a key pattern that could be `.*`: the excused wording
@@ -1280,7 +1444,11 @@ FILES_READ = (tuple("data/" + n for n in BILL_ARTIFACTS) + (
     "data/reprice_by_vintage.json", "data/dsgs_vpp_backtest.json",
     "data/extra_results.json", "data/pvoutput_daily.csv",
     "data/enphase_daily_production.csv", "analysis/rates.py",
-    "data/service_voltage.json") + PROSE_FILES)
+    "data/service_voltage.json", "data/soiling_results.json",
+    # issue #325: the sources of the study-period and model-result facts
+    "data/gross_import_decomposition.json", "data/lifetime_payback.json",
+    "data/carbon_results.json", "data/carbon_fullyear_results.json",
+    "data/cleaning_study_daily.csv") + PROSE_FILES)
 
 
 # ---------------------------------------------------------------------------
@@ -1443,6 +1611,10 @@ def corpus_facts(root):
     def month_abbr(iso):
         return f"{dt.date.fromisoformat(iso):%b %Y}"
 
+    def abbr_date(iso):
+        d = dt.date.fromisoformat(iso)
+        return f"{d:%b} {d.day}, {d.year}"
+
     extra = {}
 
     def derive(keys, what, fn):
@@ -1511,7 +1683,7 @@ def corpus_facts(root):
     def meter_window():
         w = _json(root, "data/behavior_rebuild.json")["window"]
         a, z = w["start"].split(" ")[0], w["end"].split(" ")[0]
-        return a, z, _prose_date(a), _prose_date(z)
+        return a, z, _prose_date(a), _prose_date(z), abbr_date(a), abbr_date(z)
 
     derive(("audit_periods", "audit_days", "audit_first", "audit_last",
             "audit_first_iso", "audit_last_iso", "audit_statements",
@@ -1545,7 +1717,8 @@ def corpus_facts(root):
     derive(("gas_min_stmt_iso", "gas_min_therms", "gas_max_stmt_iso",
             "gas_max_therms", "gas_stmt_first_iso", "gas_stmt_last_iso"),
            "data/bill_periods_gas.csv", gas_extremes)
-    derive(("model_first_iso", "model_last_iso", "model_first", "model_last"),
+    derive(("model_first_iso", "model_last_iso", "model_first", "model_last",
+            "model_first_abbr", "model_last_abbr"),
            "data/behavior_rebuild.json window", meter_window)
 
     # -- round 4: figures that were exempt at any value until they were derived --
@@ -1646,6 +1819,78 @@ def corpus_facts(root):
     def dsgs_season():
         return (max(_json(root, _DS)["events_in_window"]["dates"]),)
 
+    def dsgs_study():
+        # The backtest's OWN study period. It is not the model year.
+        w = _json(root, _DS)["measured_window"]
+        return w["start"], w["end"]
+
+    def soiling_study():
+        # The soiling study's OWN window. It is not the model year.
+        a, z = _json(root, "data/soiling_results.json")["meta"]["window"]
+        return a, z, _prose_date(a), _prose_date(z)
+
+    # -- issue #325: figures the re-based documents state ----------------------
+    def dsgs_study_days():
+        w = _json(root, _DS)["measured_window"]
+        return (str((dt.date.fromisoformat(w["end"])
+                     - dt.date.fromisoformat(w["start"])).days + 1),)
+
+    def audit_last_label():
+        # The label of the last period of the fixed audit sample.
+        rows = _rows(root, "data/electric_bill_summary.csv")
+        return (max(rows, key=lambda r: _electric_bounds(r["period"])[1])[
+            "period"],)
+
+    def unpriced_delivery():
+        # The audit periods that hold off-peak delivery energy no statement
+        # prices: how many, and the service days from the first to the last.
+        rows = [p for p in _json(root, _RV)["per_period"]
+                if p["unpriced_delivery_kwh"] > 0]
+        if not rows:
+            raise ValueError("no audit period holds unpriced delivery energy")
+        return (str(len(rows)), min(p["start"] for p in rows),
+                max(p["end"] for p in rows))
+
+    def meter_export():
+        # The extent of the raw interval export, as the artifact records it.
+        for line in _json(root, "data/gross_import_decomposition.json")[
+                "meta"]["data_sources"]:
+            hit = re.search(rf"Green Button [^()]*\(usage\.csv, ({ISO})\.\.({ISO})\)",
+                            line)
+            if hit:
+                return hit.groups()
+        raise ValueError("meta.data_sources states no export extent")
+
+    def lifetime_crossing():
+        g = _json(root, "data/lifetime_payback.json")["gross_recovery"]
+        a, z = g["crossing_date_earliest"], g["crossing_date_latest"]
+        return a, z, abbr_date(a), abbr_date(z)
+
+    def sample_study():
+        # The retired sample-day carbon study's OWN period.
+        a, z = re.findall(ISO, _json(root, "data/carbon_results.json")[
+            "household_inputs"]["window"])
+        return a, z
+
+    def cleaning_last_year():
+        # The rows of the last control year of the cleaning study's daily record.
+        days = [r["date"] for r in _rows(root, "data/cleaning_study_daily.csv")]
+        year = [d for d in days if d[:4] == days[-1][:4]]
+        return tuple(dt.datetime.strptime(d, "%Y%m%d").date().isoformat()
+                     for d in (year[0], year[-1]))
+
+    def caiso_gap():
+        # The longest run of consecutive days the grid-carbon study could not
+        # measure; the earliest run wins a tie.
+        days = sorted(dt.date.fromisoformat(d) for d in _json(
+            root, "data/carbon_fullyear_results.json")["coverage"]["missing_dates"])
+        best = run = (days[0], days[0])
+        for d in days[1:]:
+            run = (run[0], d) if (d - run[1]).days == 1 else (d, d)
+            if (run[1] - run[0]).days > (best[1] - best[0]).days:
+                best = run
+        return best[0].isoformat(), best[1].isoformat()
+
     def tesla_window():
         source = _json(root, _XR)["ev_fleet"]["tesla_app_stats_12mo"]["source"]
         hit = re.search(r"trailing (\d+) months \(([A-Z][a-z]{2} \d{4}) - "
@@ -1693,6 +1938,27 @@ def corpus_facts(root):
            "data/irreducible_bill.json true_up_years", true_up_audit_split)
     derive(("dsgs_last_iso",), "data/dsgs_vpp_backtest.json events_in_window",
            dsgs_season)
+    derive(("dsgs_study_first_iso", "dsgs_study_last_iso"),
+           "data/dsgs_vpp_backtest.json measured_window", dsgs_study)
+    derive(("soil_first_iso", "soil_last_iso", "soil_first", "soil_last"),
+           "data/soiling_results.json meta.window", soiling_study)
+    derive(("dsgs_study_days",), "data/dsgs_vpp_backtest.json measured_window",
+           dsgs_study_days)
+    derive(("audit_last_label",), "data/electric_bill_summary.csv",
+           audit_last_label)
+    derive(("unpriced_periods", "unpriced_first_iso", "unpriced_last_iso"),
+           "data/reprice_by_vintage.json per_period", unpriced_delivery)
+    derive(("meter_export_first_iso", "meter_export_last_iso"),
+           "data/gross_import_decomposition.json meta.data_sources", meter_export)
+    derive(("life_cross_first_iso", "life_cross_last_iso",
+            "life_cross_first_abbr", "life_cross_last_abbr"),
+           "data/lifetime_payback.json gross_recovery", lifetime_crossing)
+    derive(("sample_first_iso", "sample_last_iso"),
+           "data/carbon_results.json household_inputs.window", sample_study)
+    derive(("clean_last_year_first_iso", "clean_last_year_last_iso"),
+           "data/cleaning_study_daily.csv", cleaning_last_year)
+    derive(("caiso_gap_first_iso", "caiso_gap_last_iso"),
+           "data/carbon_fullyear_results.json coverage.missing_dates", caiso_gap)
     derive(("tesla_months", "tesla_first_my", "tesla_last_my",
             "tesla_first_month", "tesla_last_month"),
            "data/extra_results.json ev_fleet.tesla_app_stats_12mo", tesla_window)
@@ -2448,6 +2714,7 @@ def artifact_string_findings(rel, doc, f):
             yield (f"[{ident}] ANCHOR NOT FOUND in {rel}: no string at a key "
                    f"matching {key_rx!r}. Update this entry, or delete it if the "
                    f"generator no longer writes the claim")
+        applies = 0
         for path, s, parent in records:
             site = (ident, rel, "corpus", pattern,
                     {g: g for g in _compiled(pattern).groupindex})
@@ -2455,11 +2722,24 @@ def artifact_string_findings(rel, doc, f):
             try:
                 own = derive(parent, f)
             except (KeyError, TypeError, ValueError) as e:
+                applies += 1
                 yield (f"[{ident}] {rel} key {path}: the record's figures cannot "
                        f"be derived: {type(e).__name__}: {e}")
                 continue
+            applies += own is not None
+            if own is None:
+                by_path[path].remove(site)
+                if _site_hits(pattern, s):
+                    yield (f"[{ident}] {rel} key {path}: the string states this "
+                           f"claim, and its own record is one the claim does not "
+                           f"apply to, so nothing derives the figures it states")
+                continue
             for msg in site_findings(site, s, own, where=f"{rel} key {path}"):
                 yield f"[{ident}] {msg}"
+        if records and not applies:
+            yield (f"[{ident}] ANCHOR NOT FOUND in {rel}: no record at a key "
+                   f"matching {key_rx!r} is one the claim applies to. Update this "
+                   f"entry, or delete it if the generator no longer writes the claim")
     places = {}
     for path, s, parent in leaves:
         exempt = []
@@ -2889,7 +3169,11 @@ def case_a_partial_refresh_is_reported_at_every_stale_site():
     assert not fixed & moved, (
         f"a corpus refresh moved a fixed-sample fact: {sorted(fixed & moved)}")
     stale = {s[0] for s in SITES + ARTIFACT_SITES if set(s[4].values()) & moved}
-    stale |= {s[0] for s in ARTIFACT_RECORD_SITES}    # every record names the size
+    # A record anchor is stale when it states the corpus size (its group n). The
+    # rank inside the fixed annual window is a fixed-sample figure and stays.
+    stale |= {s[0] for s in ARTIFACT_RECORD_SITES
+              if "n" in _compiled(s[3]).groupindex}
+    assert any("n" not in _compiled(s[3]).groupindex for s in ARTIFACT_RECORD_SITES)
     still = {s[0] for s in SITES + ARTIFACT_SITES if not set(s[4].values()) & moved}
     assert len(stale) >= 45, sorted(stale)
     silent = sorted((DOWNSTREAM_IDS | stale) - got)
@@ -3348,7 +3632,7 @@ def case_an_exemption_matches_whole_numbers_only():
     an exemption spells out into a different number that still ends, or starts,
     with the exempt text; each must be reported."""
     f = corpus_facts(ROOT)
-    crossing = "2026-03-01 to 2026-07-23"
+    crossing = f"{f['life_cross_first_iso']} to {f['life_cross_last_iso']}"
     edits = (
         (_R, "12 months of detailed bills", "0.12 months of detailed bills"),
         (_R, "12 months of detailed bills", "112 months of detailed bills"),
@@ -3734,7 +4018,8 @@ def case_every_artifact_string_claim_reports_each_of_its_mutations():
         _dotted(docs[rel], where[0], original, write=True)
     for ident, rel, key_rx, pattern, derive in ARTIFACT_RECORD_SITES:
         records = [(path, s, parent) for path, s, parent
-                   in _string_leaves(docs[rel]) if re.fullmatch(key_rx, path)]
+                   in _string_leaves(docs[rel]) if re.fullmatch(key_rx, path)
+                   and derive(parent, facts) is not None]
         if not records or any(len(_site_hits(pattern, s)) != 1
                               for _p, s, _d in records):
             unprobed.append(ident)
@@ -3752,6 +4037,18 @@ def case_every_artifact_string_claim_reports_each_of_its_mutations():
                     silent.append(f"{ident} at {path} <- {label}: {got}")
                 probes += 1
             _dotted(docs[rel], path, original, write=True)
+        # A record the claim does not apply to must not state it: copy the claim
+        # from a record that does, and the string is reported.
+        for path, s, parent in _string_leaves(docs[rel]):
+            if re.fullmatch(key_rx, path) and derive(parent, facts) is None:
+                claim = _compiled(pattern).search(records[0][1]).group(0)
+                _dotted(docs[rel], path, s + " " + claim, write=True)
+                got = [x for x in artifact_string_findings(rel, docs[rel], facts)
+                       if x.startswith(f"[{ident}]") and f"key {path}" in x]
+                _dotted(docs[rel], path, s, write=True)
+                if not (len(got) == 1 and "does not apply" in got[0]):
+                    silent.append(f"{ident} at {path} <- claim copied in: {got}")
+                probes += 1
         gone = json.loads(json.dumps(docs[rel]))
         for path, _s, _d in records:
             _dotted(gone, path, "", write=True)
