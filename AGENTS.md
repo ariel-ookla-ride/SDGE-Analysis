@@ -15,4 +15,5 @@ Current user instructions take precedence. This entrypoint does not replace that
 4. Close an issue only when evidence addresses every acceptance criterion.
    State any unmet criterion or limit before claiming completion.
 
-Find setup and check commands at the top of CLAUDE.md.
+Find the [setup and check commands](CLAUDE.md#commands) at the top of CLAUDE.md.
+Read [REPORT-REQUIREMENTS.md](REPORT-REQUIREMENTS.md) before you edit the report, template, or README.

@@ -1,7 +1,7 @@
 name: Question or documentation gap
 description: Something in the method or docs is unclear, missing, or could be better explained.
 title: "[docs] "
-labels: ["question"]
+labels: ["question", "type: docs", "triage: needed"]
 body:
   - type: checkboxes
     id: privacy
@@ -30,3 +30,13 @@ body:
       label: Suggested improvement (optional)
     validations:
       required: false
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Verifiable checklist items evaluated before merge.
+      value: |
+        - [ ] Behavior implemented and covered by tests
+        - [ ] Lint, CI, and adversarial review pass
+    validations:
+      required: true

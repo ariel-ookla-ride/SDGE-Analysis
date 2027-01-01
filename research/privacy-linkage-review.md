@@ -2,9 +2,10 @@
 
 ## Scope and method
 
-This document reviews what the tracked files, read together, reveal about one household,
-and which outside records could link them to that household. It is a methods document. It
-changes no data and no generator.
+This review checks what the [published report](https://littledog-inds.github.io/SDGE-Analysis/)
+and [public data files](../data/) reveal together about one household.
+It considers which outside records could link those details to the household.
+The review changes no data or generator.
 
 The review covers every tracked file under `data/` (66 files, `git ls-files data`), the
 inlined `const D = {...}` block in `index.html`, the report prose, `README.md`,

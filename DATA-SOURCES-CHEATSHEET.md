@@ -1,35 +1,43 @@
 # Data Sources Cheatsheet — reproduce this analysis for your own home
 
-Everything the analysis needs, with directions for where each item lives in your utility and
-monitoring portals. Nothing here needs coding — it's all downloads and account logins. Items
-marked **(required)** are the minimum; the rest make the analysis richer.
+Start with section A. Use sections A–H to gather records from your utility
+and monitoring portals. Each field tells you when you need it. You can collect
+these records without writing code. Answer section I after the analysis and
+any reviews, when you know how the report was produced.
 
-> **You don't have to work through this document alone — an assistant can walk you through
-> it.** Paste [`reusable-prompt.md`](reusable-prompt.md) into a Claude Cowork or Claude Code
-> session and it drives this cheatsheet section by section (A–H): asking each question in
-> turn, telling you which portal page the answer is on, operating the browser while you
-> handle the logins yourself, writing your answers into gitignored `private/household.yaml`,
-> and tracking what's still outstanding in `private/intake-status.md`. It will not begin the
-> analysis while a required field is unanswered. Reading it yourself works too — the
-> questions and directions below are in gathering order.
+To use an assistant, paste the [reusable prompt](reusable-prompt.md) into
+Claude Cowork or Claude Code. Sign in to each portal yourself. The assistant
+can then use the browser, show you where to find each answer, and track
+missing fields in `private/intake-status.md`. Finish all required intake
+fields before you start the analysis.
 
-**This document doubles as the machine-consumable intake-interview spec.** Every field below
-carries a small fenced `yaml` block: a stable `id`, the homeowner-facing `question`, the
-answer `type` (string / number / date / file / bool / list), when it's `required_if`
-(always / has_solar / has_ev / has_gas / has_battery_interest / has_new_load_interest / optional),
-`where` to get it (the
-portal walkthrough), and its `privacy` tier — `public-ok` (may appear in the published
-report: system kW, climate zone, plan name, odometer readings), `private-only`
-(street-level details, account and meter identifiers, monitoring account addresses, the
-statement and invoice DOCUMENTS that carry all of those, billing-account context — lives
-only in the gitignored `private/`), or `secret` (API keys and monitoring tokens). An agent running Phase A of
-`reusable-prompt.md` drives the interview from these field ids, records answers in
-`private/household.yaml` (schema template: `household.example.yaml` at the repo root), and
-logs progress in `private/intake-status.md`. **No `private-only` or `secret` answer may
-ever be written into any committed artifact — not the report, not `data/`, not scripts,
-not commit messages. Secrets go ONLY into a gitignored `.env` file — never into
-`household.yaml`.** Analysis scripts load the household file via `analysis/household.py`
-and fail closed without it.
+## How to read a field
+
+Phase A of the reusable prompt uses the YAML block for each field. The `id`
+stays the same across interviews. The `question` asks for the answer, and
+`where` tells you how to find it. The `type` can be string, number, date,
+file, bool, or list. Check `required_if` for each field. Some fields apply
+to everyone (`always`), and some are `optional`. Other fields depend on
+`has_solar`, `has_ev`, `has_gas`, `has_battery_interest`, or `has_new_load_interest`.
+Section E6 applies only if you request a high-cadence feasibility study.
+
+Check the `privacy` tier before you save an answer.
+
+- `public-ok` answers may appear in the report. Examples include system kW,
+  climate zone, plan name, and odometer readings.
+- Keep `private-only` details in the gitignored [private folder](private/README.md).
+  These include street addresses, account and meter identifiers, monitoring
+  account addresses, billing account details, statements, and invoices.
+- Store `secret` answers such as API keys and monitoring tokens only in
+  the gitignored `.env` file. Never put them in `household.yaml`.
+
+**Never commit a `private-only` or `secret` answer.** This rule covers the
+report, `data/`, scripts, commit messages, and every other public file.
+
+Use the [household template](household.example.yaml) for `private/household.yaml`.
+During Phase A, the assistant records household answers there and tracks each
+field by `id` in `private/intake-status.md`. Analysis scripts load the household
+file through `analysis/household.py` and stop if the file is missing.
 
 Legend: 📥 = file you download · 🔗 = link to note · ✍️ = value to write down · 🔒 = contains personal info, keep private.
 
@@ -1212,8 +1220,8 @@ answer for a reproduction, and the note then says so in plain words.
 
 **Each answer is a claim.** A review clause is published only when its answer is `true`.
 `reworked_after_review` may be `true` only when at least one review answer is `true`. Anything
-that is not a YAML boolean stops the render: the shipped placeholder, a quoted word, a tool
-name, or `null`.
+that is not a YAML boolean stops the render: the shipped placeholder, a quoted word,
+a tool name, or `null`.
 
 ```yaml
 id: provenance_ai_assisted

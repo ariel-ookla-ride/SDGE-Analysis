@@ -1,6 +1,8 @@
 # Report requirements
 
-Moved verbatim from CLAUDE.md sections 10 to 12 on 2026-11-07. Section numbers are kept.
+These sections retain the numbering from [CLAUDE.md](CLAUDE.md).
+Use them to check the [live report](https://littledog-inds.github.io/SDGE-Analysis/),
+its [template](report-template.html), and the [README](README.md).
 
 ## 10. Report design & navigation requirements (index.html — keep on every regeneration).
 Start from `report-template.html` — it implements everything below plus the chart scaffolds,
@@ -226,6 +228,10 @@ appear in the report, README.md, TECHNICAL.md, GLOSSARY.md or a committed artifa
 credit of the form "<named tool or model> generated, reviewed, revised or found ...".
 
 ## 12. README structure requirements (keep on every regeneration).
+Link readers to the published Pages address for the report and its sections.
+Use repository links for scripts, data, and documentation.
+Check each report link and its section ID after publication.
+
 README.md must retain: (a) a "Companion documents" block immediately after the provenance
 blockquote (§11: the same neutral statement as the report, no tool or model name), linking TECHNICAL.md, GLOSSARY.md, DATA-SOURCES-CHEATSHEET.md, and
 reusable-prompt.md with one-line descriptions; (b) a "Reproduce this for your own home -

@@ -387,7 +387,7 @@ These panels require their own installed quotes and lawful export treatment. The
 
 ### Joint home-storage, balcony PV, and portable-storage comparison
 
-The report publishes these conditional model results in its basic [balcony section](../index.html#balcony-solar). They do not establish a product-specific purchase recommendation. All cases retain the existing rooftop array and the post-free-EV-change baseline. No battery is installed.
+The [balcony solar section](https://littledog-inds.github.io/SDGE-Analysis/#balcony-solar) shows these conditional model results. They do not establish a product-specific purchase recommendation. All cases retain the existing rooftop array and the post-free-EV-change baseline. No battery is installed.
 
 Schema 3 contains 117 scenarios, 138 matched comparisons, and nine canonical references. The joint extension adds 42 scenarios: 12 home-plus-PV, 24 home-plus-PV-plus-portable, and six matched no-PV controls. Its 120 new marginal comparisons cover balcony after home, home after balcony, portable after home-plus-PV, and panels after matched home-plus-portable.
 
@@ -709,7 +709,7 @@ The U.S. warranty policy, checked October 23, 2026, gives STREAM units ten years
 
 The matched portable-only case buys 1,279 kWh of grid charging and diverts 528 kWh of existing solar. It delivers 1,536 kWh, loses 271 kWh in conversion and uses 87.6 kWh in standby. Annual imports are 22,866 kWh and physical/credited exports are 9,422 kWh. Delivered energy is not dollar saving.
 With panels and no extra credit, the battery charges from 1,267 grid, 331 existing-solar and 164 new-solar kWh. It delivers 1,498 kWh, loses 264 kWh and uses 87.6 kWh in standby. The model records 22,602 kWh of imports and 10,808 kWh of physical exports. Only 9,619 kWh receive credit.
-In these five cases, cheap-hour charging does not cut the annual peak. The no-hardware peak is 17.62 kW. The table shows tariff-season contributions. The [report's operating comparison](../index.html#balcony-operating-results) shows each hardware peak. Summer and winter together cover the observation year, not weather uncertainty.
+In these five cases, cheap-hour charging does not cut the annual peak. The no-hardware peak is 17.62 kW. The table shows tariff-season contributions. The [report's operating comparison](https://littledog-inds.github.io/SDGE-Analysis/#balcony-operating-results) shows each hardware peak. Summer and winter together cover the observation year, not weather uncertainty.
 
 | Scenario | Summer saving contribution | Winter saving contribution |
 | --- | --- | --- |

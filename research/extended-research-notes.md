@@ -1,5 +1,9 @@
 # Extended research notes — AB 205 / battery revenue / resilience / fuel constants
-Captured 2026-07-25. Supports `analysis/extended_findings.py` → `data/extended_results.json`.
+
+These notes date from 2026-07-25 and document assumptions for [the analysis](../analysis/extended_findings.py)
+and [its results](../data/extended_results.json).
+See [program revenue and backup value](https://littledog-inds.github.io/SDGE-Analysis/#s6-programs)
+for the income the report excludes from battery payback.
 
 ## A. AB 205 income-graduated fixed charge (Base Services Charge) — ALREADY IN EFFECT
 - CPUC **D.24-05-028** (May 2024) adopted a flat 3-tier residential fixed charge; SDG&E
@@ -68,6 +72,8 @@ Captured 2026-07-25. Supports `analysis/extended_findings.py` → `data/extended
   VM-1, 2024); EPA MY2024 new-vehicle real-world 27.2 mpg. 23.4 is the conservative
   citable figure.
 - Supercharger price **$0.45/kWh** is an estimate (typical CA $0.40–0.50), labeled as such.
+
+## E. Battery program updates from October 2026
 
 CEA [Battery Bonus](https://thecleanenergyalliance.org/battery-bonus-program/), checked October 22, 2026,
 quotes no upfront cost and $50–115 per battery per month. Site assessment and customer quote set terms.

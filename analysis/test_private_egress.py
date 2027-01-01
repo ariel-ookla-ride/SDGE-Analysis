@@ -691,7 +691,7 @@ MOVERS = {
     ("analysis/llm_providers.py", "_gitleaks_scan"): Mover(
         moves="the assembled outbound request body -- private-DERIVED text, not a "
               "raw file, written to a real temp file because gitleaks's "
-              "path-scoped rules do not run on --pipe",
+              "local rules can require a CSV filename",
         destination="mkstemp() with no dir=: a TMPDIR-controlled path, outside "
                     "every worktree and outside every guard in this repo",
         unguarded="test_egress_preflight.py guards WHAT may be sent and refuses any "
@@ -4321,7 +4321,7 @@ def _make_directory_case_folding(d, avoid=None):
         chosen = (name, flipped)
         break
     if chosen:
-        name, flipped = chosen
+        (name, flipped) = chosen
         try:
             (d / flipped).symlink_to(name)
             how = f"forced with a {flipped} -> {name} symlink"

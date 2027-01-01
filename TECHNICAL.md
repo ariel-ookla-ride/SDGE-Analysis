@@ -1,11 +1,13 @@
 # TECHNICAL.md — Methods and Reproduction Reference
 
-This document specifies, at reproduction-grade detail, every script in `analysis/`, the exact
-schema of every input and output file, and the provenance of every chart in `index.html`. It is
-written for someone who wants to run the same analysis on their own home. It deliberately does
-not repeat the narrative context in `README.md` (what the project is), `DATA-SOURCES-CHEATSHEET.md`
-(where to download each input), or `CLAUDE.md` (operating rules and lessons learned). Read those
-first; this file is the methods section.
+To check a figure in the [live report](https://littledog-inds.github.io/SDGE-Analysis/),
+start with [Methodology, sources & caveats](https://littledog-inds.github.io/SDGE-Analysis/#s14).
+This guide traces charts in `index.html` to the [analysis scripts](analysis/) and
+[aggregate results](data/). It describes the input and output formats for each script.
+
+To run the analysis for your own home, start with the [project overview and setup](README.md).
+The [data guide](DATA-SOURCES-CHEATSHEET.md) explains where to get each input.
+[CLAUDE.md](CLAUDE.md) covers the operating rules and lessons from earlier runs.
 
 Subject system, stated once: a single-family home in the SDG&E Coastal climate zone with a
 10.05 kW DC rooftop array (30 microinverters, ~9.45 kW AC), two EVs (all-electric transportation), NEM 2.0, and Clean Energy
@@ -7070,15 +7072,15 @@ shown for repeated runs in one environment only; it is not established across ma
 numerical-library builds, and a byte-identity check can fail on this one field without any
 change to the method. No published figure depends on those digits.
 
-**6.7 What CI actually verifies, and what stays local-only (issue #44).** A green CI badge
-on a pull request is a claim about a specific, checkable set of properties, recorded here
-so the badge stops implying more coverage than it has. `analysis/test_scripts_runnable.py`
-places each of the 41 generators in one of two groups, and the case-by-case tier
-assignment (`CI_RUNNABLE` / `NEEDS_PRIVATE_ARCHIVE`, plus `VERIFIED_ELSEWHERE_IN_CI` for
-the second tier) is itself guarded
-(`case_every_generator_is_covered_by_one_of_the_two_tiers`,
-`case_verified_elsewhere_mapping_is_real_and_wired_into_ci`), so this can't silently drift
-from the code:
+**6.7 What CI actually verifies, and what stays local-only (issue #44).**
+
+The [test workflow](.github/workflows/tests.yml) runs without the household archive.
+To see which calculations it checks, open [the generator tests](analysis/test_scripts_runnable.py).
+They assign each of the 41 generators to `CI_RUNNABLE` or `NEEDS_PRIVATE_ARCHIVE`.
+For the second group, `VERIFIED_ELSEWHERE_IN_CI` lists the cases that run in other CI jobs.
+`case_every_generator_is_covered_by_one_of_the_two_tiers` checks the assignments.
+`case_verified_elsewhere_mapping_is_real_and_wired_into_ci` checks that the other tests
+run in CI.
 
 - **`CI_RUNNABLE` (16 generators)** — `behavior_rebuild.py`,
   `battery_dispatch_policies.py`, `package_results.py`, `report_data.py`, `analyze.py`,
@@ -7956,9 +7958,13 @@ sits, why it sits there, and what a reader should not expect the enforcement to 
   commit if either cannot run. `git config core.hooksPath .githooks` turns on a `gitleaks`
   run over staged changes, chaining the committed generic rules (`.gitleaks.toml`) with
   the local-only person-specific rules (`private/pii-rules.toml`, gitignored, never
-  committed; it contains the values it guards). CI re-scans full history on every push
-  with the committed rules only, so the local hook is the real gate for anything
-  person-specific. The hook then runs `analysis/privacy_tiers.py --staged`, which is the
+  committed; it contains the values it guards).
+  [Gitleaks](.github/workflows/gitleaks.yml) scans the full history with the committed
+  rules on each push and pull request, and again each Monday. The
+  [organization secret scan](.github/workflows/secrets.yml) also runs on pushes to `main`
+  and when a pull request opens, reopens, changes its base branch or receives new commits.
+  The local hook checks your personal patterns. Neither CI scan has access to them.
+  The hook then runs `analysis/privacy_tiers.py --staged`, which is the
   same tier scan the suites run, restricted to the blobs this commit would add or change,
   read out of the index (the working tree can differ). Before it scans anything it checks
   that every tiered field still resolves to a locatable subject and refuses if one does

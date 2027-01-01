@@ -13,7 +13,7 @@ id = "sdge-formatted-account-number"
 description = "SDGE bill-formatted account number"
 regex = '''\b0087[ -]\d{4}[ -]\d{4}[ -]\d\b'''
 
-# "Account number: 1234567890" style — any labeled long account/meter number
+# Labeled utility account or meter numbers, including unformatted digits.
 [[rules]]
 id = "labeled-account-or-meter-number"
 description = "Labeled utility account or meter number"
@@ -25,4 +25,5 @@ regex = '''(?i)\b(account|meter)\s*(number|num|no\.?|#)\s*[:=]?\s*\d{6,}'''
 id = "green-button-export-header"
 description = "Raw Green Button export header (contains name/address)"
 regex = '''(?im)^\s*(name|address)\s*,\s*"?[^,\n]+"?\s*$'''
-path = '''(?i).*\.csv$'''
+# The shared workflow also scans decoded blobs on stdin, where the path is empty.
+path = '''(?i)^(?:.*\.csv)?$'''

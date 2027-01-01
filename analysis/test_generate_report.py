@@ -139,8 +139,8 @@ def _all_human_answers():
     # fixture of placeholders would exercise the refusal path instead of the run
     # it is here to test.
     for name in sorted(rb.LIVE_GAP_TOKENS):
-        answers[f"TOKEN:{name}"] = _GAP_ANSWER_FIXTURES.get(
-            name, f"(operator-supplied placeholder for {name})")
+        answers[f"TOKEN:{name}"] = _GAP_ANSWER_FIXTURES.get(name,
+            f"(operator-supplied placeholder for {name})")
     # And the fixture proves itself rather than being trusted: a contract added
     # later without a fixture beside it fails HERE, naming the token, instead of
     # surfacing as an unrelated run failure three cases along.

@@ -1,7 +1,7 @@
 name: Figure or method error
 description: A number in the report doesn't reproduce, or a method looks wrong.
 title: "[figure] "
-labels: ["figure-error"]
+labels: ["figure-error", "type: bug", "triage: needed"]
 body:
   - type: markdown
     attributes:
@@ -55,3 +55,13 @@ body:
       description: If you traced it to a specific line, assumption, or rate constant, say so here.
     validations:
       required: false
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Verifiable checklist items evaluated before merge.
+      value: |
+        - [ ] Behavior implemented and covered by tests
+        - [ ] Lint, CI, and adversarial review pass
+    validations:
+      required: true

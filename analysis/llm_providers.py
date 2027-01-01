@@ -599,17 +599,11 @@ def _gitleaks_scan(text):
     skipping the scan, since this is a security-critical gate, not a
     nice-to-have.
 
-    Scanned via a real, uniquely-named `.csv` temp file and `--source`/
-    `--no-git`, NOT `--pipe`: an adversarial review found that `--pipe` gives
-    gitleaks no file path to test, which silently disables every PATH-SCOPED
-    rule -- including .gitleaks.toml's own `green-button-export-header` rule
-    (path = '.*\\.csv$'), the one rule written specifically for "a raw Green
-    Button export's header carries the customer's name/address", i.e. exactly
-    the kind of content this gate exists to catch. `.csv` is used because it
-    is the broadest extension any currently-committed path-scoped rule
-    matches. `--no-git` lets a bare temp file (outside any git working tree)
-    be scanned at all. The temp file is removed in `finally`, including on a
-    timeout or an unexpected exception.
+    A real, uniquely named .csv file keeps file-specific rules active, including
+    local rules that require a filename. The shared Green Button header rule
+    also covers stdin because the organization scans decoded blobs without
+    paths. `--no-git` scans the temporary file outside the working tree.
+    The finally block removes it even on timeout or an unexpected exception.
 
     The `--config` path is ALWAYS passed explicitly now (never omitted to
     rely on auto-discovery): gitleaks's config auto-discovery does not search

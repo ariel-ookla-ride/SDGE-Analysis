@@ -1,8 +1,9 @@
 # Service voltage: monitored samples within Range A
 
-**Evidence date: 2026-10-22. Estimated associations; measured, rounded gateway samples.**
+The [service voltage study](https://littledog-inds.github.io/SDGE-Analysis/#service-voltage-status) found no voltage excursion in the samples.
+The evidence as of 2026-10-22 consists of rounded gateway measurements and estimated associations.
 Confidence is moderate for the sampled readings and low for service-point compliance or causal production loss.
-No sampled voltage excursion appears in this window. Formal within-specification closure remains unsupported.
+The samples cannot establish formal compliance.
 Causal lost energy and cost remain **not determined**: `causal_loss_kwh` and `causal_cost_usd` are `null`, not zero.
 
 The frozen study covers 2026-07-25 through 2026-10-21 in America/Los_Angeles.
@@ -186,7 +187,7 @@ SDG&E can supply service-point evidence during that process; customer calibratio
 Calibration, sensing location, and event duration matter before asserting a proved compliance breach.
 [SDG&E voltage investigation process](https://www.sdge.com/businesses/savings-center/services/power-quality)
 
-The table maps every acceptance criterion from [issue #19](https://github.com/ookla-ariel-ride/SDGE-Analysis/issues/19).
+The table maps every acceptance criterion from [issue #19](https://github.com/littledog-inds/SDGE-Analysis/issues/19).
 “Complete” describes the stated evidence scope, not formal compliance or causal attribution.
 
 | AC | Requested evidence | Status and remaining evidence |

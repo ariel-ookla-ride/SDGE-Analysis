@@ -1,19 +1,24 @@
 # Reusable prompt: whole-home energy optimization (rate plan + solar + battery + payback + carbon + gas)
 
-**What this produces.** The report you found in this repo, but for YOUR home: one
-self-contained interactive HTML report (GitHub-Pages-ready) answering whether you're on the
-best rate plan, whether a battery pays, whether to expand solar, whether your solar has paid
-for itself, whether panel cleaning is worth it, when your grid power is cleanest, and whether
-electrifying gas pays — every number scripted, bill-validated, and privacy-audited.
+Use the [live report](https://littledog-inds.github.io/SDGE-Analysis/) as an example.
+The prompt asks for one self-contained interactive HTML report you can publish on GitHub Pages.
+It asks which rate plan costs least, whether a battery pays for itself, and whether to expand solar.
+It also asks whether your panels paid for themselves, whether cleaning pays,
+when grid power is cleanest, and whether switching from gas to electricity saves money.
+The analysis needs scripts for every figure, checks against your bills, and a privacy review.
 
-**How to use it.**
-- Paste everything below the line into a new Claude Cowork session.
-- Have this repo's **DATA-SOURCES-CHEATSHEET.md** open or downloaded — Phase A walks it
-  section by section.
-- Written for an SDG&E customer with rooftop solar, an EV, a CCA, and NEM 2.0, but Claude
-  adapts: any utility/CCA, no solar, no EV, no gas, NBT instead of NEM.
-- Solar monitoring is vendor-agnostic — Enphase, SolarEdge, Tesla, SMA, Fronius, and PVOutput
-  use different export formats. Check gross production, system size, metering configuration, and time coverage for the chosen source.
+## How to use the prompt
+
+1. Open or download the [intake guide](DATA-SOURCES-CHEATSHEET.md).
+2. Paste everything below the line into a new Claude Cowork session.
+3. Work through the guide one section at a time. Sign in to each portal yourself.
+
+The example household uses SDG&E, rooftop solar, two EVs, a CCA, and NEM 2.0.
+Adapt the questions to your utility or CCA. Skip questions that do not apply to your home.
+If you use NBT or another tariff, check the billing rules against your own bills.
+
+Enphase, SolarEdge, Tesla, SMA, Fronius, and PVOutput use different export formats.
+Check gross production, system size, metering configuration, and time coverage for your source.
 
 ---
 
@@ -419,8 +424,10 @@ adversarial review of this specific run has been performed.* If only one kind of
 happened, name only that one. `analysis/generate_report.py` writes the no-review statement on
 its own, and never emits review-claim text under any circumstance.
 
-**README.md** — clickable live-report link, GitHub-Pages publish steps, a **"What the report
-covers"** table (section → the question it answers), and a privacy note.
+**README.md** — Link to my published report using the URL in my repository's
+GitHub Pages settings. After publication, check that the link opens my report.
+Include the steps to publish on GitHub Pages, a **"What the report covers"**
+table that maps each section to the question it answers, and a privacy note.
 
 **Privacy & safety review (MANDATORY before anything is shared or committed).** Audit every
 deliverable — report, README, scripts, data, commit messages — for: name, street address,
