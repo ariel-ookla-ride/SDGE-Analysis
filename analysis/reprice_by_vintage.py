@@ -136,17 +136,12 @@ THE SOURCED-VS-TOTAL CAVEAT (this is a report-wording
 precision issue, not a code bug -- the numbers below were always correct).
 delivery_vintage_effect is a CLEAN comparison, but only over the kWh
 rates_history.py can actually source a historical delivery rate for.
-unpriced_delivery_limitation (see notes) already discloses that 1,168.3 kWh
-across 247 days -- the off-peak delivery bucket this household net-exported
-through for most of the analysis year -- has NO sourced historical rate at
-all, and that slice's own vintage effect is therefore folded into
-residual_total, indistinguishable there from a genuine model-vs-bill
-mechanics gap. total_vintage_effect is consequently the SOURCED, MEASURABLE
-portion of rate vintage, not a ceiling on the true total: if that unpriced
-slice's real historical delivery rate differed materially from today's, the
-true total vintage effect could be somewhat larger than total_vintage_effect
-reports. Any report text quoting total_vintage_effect as a percentage of the
-gap must say so.
+See notes.unpriced_delivery_limitation for the days and kWh without a
+sourced historical delivery rate. The model uses the current rate on both
+sides of that comparison. Any difference between the historical and current
+rates on those kWh stays in residual_total alongside any billing-model gap.
+The missing term could offset or reinforce total_vintage_effect. Any report
+that quotes the sourced share of the gap must state this limitation.
 
 This telescoping sum is a PURE ALGEBRAIC IDENTITY given the eight definitions
 above (each stage total minus the previous stage total, by construction) --

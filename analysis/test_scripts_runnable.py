@@ -275,8 +275,7 @@ OWNS = {
     "all_electric_endgame.py":      [("data", "all_electric_endgame.json")],
 }
 
-# Modules allowed to express TOU windows themselves. The legacy ranking pair keeps
-# its own calendar by design (TECHNICAL.md 3.1/3.2); tou_audit scores alternative
+# Modules allowed to express TOU windows themselves. tou_audit scores alternative
 # day-type rules against the bills on purpose; rates.py is where the rule lives.
 # report_tokens.py never assigns a timestamp to a period -- it only reads the
 # "on"/"off"/"sop" labels already assigned elsewhere (report_data.json's
@@ -302,7 +301,7 @@ DEDICATED_INPUTS = {
     "dsgs_vpp_backtest.py": ("usage.dsgs-study.csv", "STUDY_START", "STUDY_END"),
 }
 
-TOU_EXEMPT = {"rates.py", "analyze.py", "analyze_norelief.py", "tou_audit.py",
+TOU_EXEMPT = {"rates.py", "tou_audit.py",
               "report_tokens.py", "report_blocks.py", "generate_report.py"}
 
 ABS_PATH = re.compile(r"""["'](/[A-Za-z0-9_.\-]+/[^"']*)["']""")

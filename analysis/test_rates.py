@@ -25,10 +25,8 @@ ANALYSIS = pathlib.Path(__file__).resolve().parent
 # TOU period LABELS via the AST and so catches vectorised rewrites that a text
 # search misses. What remains here is the day-type half: a bare weekday test
 # silently drops the holiday rule even when the windows themselves are canonical.
-# The legacy cross-plan ranking pair keeps its own table rates and its own
-# calendar by design (TECHNICAL.md 3.1/3.2); tou_audit deliberately models
-# alternative day-type rules in order to score them against the bills.
-EXEMPT = {"analyze.py", "analyze_norelief.py", "tou_audit.py", "test_tou_audit.py",
+# tou_audit deliberately scores alternative day-type rules against the bills.
+EXEMPT = {"tou_audit.py", "test_tou_audit.py",
           "test_rates.py", "rates.py",
           # lifetime_payback._per_old models the PRE-2026 window structure on
           # purpose (no midday super-off-peak outside March/April), for a

@@ -153,13 +153,12 @@ CHARGE_KW_WITH_EXPANSION = 8.0
 # its delivered cost, so nothing stored ever waits for a better import. "best"
 # is the largest such value, and relies on the discharge rule to hold the kWh
 # until an import worth that much arrives. Both read only the tariff and the
-# bucket signs known from the pre-battery frame. On this house's measured year
-# "floor" wins by a wide margin ($2,466/yr against greedy's $2,328 for one
-# Powerwall 3; "best" $2,335): a shoulder kWh held for the evening occupies
-# room that the cheaper midday surplus, arriving a few hours later, then
-# cannot use, and a shoulder kWh still in the pack at 21:00 displaces a
-# 14c grid top-up instead of an 87c on-peak import. See TECHNICAL.md
-# section 3.13 and test_battery_dispatch_policies.py's measured-year case.
+# bucket signs known from the pre-battery frame.
+# The "floor" rule can leave room for cheaper midday surplus. A shoulder
+# kWh held for the evening occupies that room. If it stays in the pack at
+# 21:00, it displaces an overnight grid top-up instead of an on-peak import.
+# See TECHNICAL.md section 3.13 and the measured-year comparison in
+# test_battery_dispatch_policies.py.
 VALUE_CHARGE_REF = "floor"
 
 # THE ONE PLACE THE PUBLISHED DISPATCH IS NAMED (issue #240 adoption). Every
