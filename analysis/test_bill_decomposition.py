@@ -117,14 +117,17 @@ WHAT IS BEING GUARDED, and why each case exists:
   changes only, carries the two-endpoint limit in machine-readable form, and that
   the report never restates the Fisher reading as an annual rate.
 """
+import contextlib
 import copy
 import csv
 import datetime as dt
+import io
 import json
 import pathlib
 import re
 import sys
 import tempfile
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import suite_runner  # noqa: E402
@@ -608,9 +611,11 @@ def case_the_export_is_reconciled_for_every_statement():
 
 
 def case_the_mode_change_is_presentation_not_billing():
-    f = _artifact()["billing_mode"]["finding"]["what_changed_and_when"]
+    out = _artifact()
+    finding = out["billing_mode"]["finding"]
+    f = finding["what_changed_and_when"]
     assert f["the_presentation_changed_on"] == "2025-05-02", f
-    scan = _artifact()["billing_mode"]["per_statement"]
+    scan = out["billing_mode"]["per_statement"]
     by = {r["statement_date"]: r for r in scan}
     before, after = by["2025-04-02"], by["2025-05-02"]
     assert before["nem_ledger_block_printed"] and not after["nem_ledger_block_printed"]
@@ -619,6 +624,17 @@ def case_the_mode_change_is_presentation_not_billing():
     assert after["payment_required_this_month"] == "No"
     assert before["true_up_date"] == after["true_up_date"] == "Dec 26, 2025", \
         (before["true_up_date"], after["true_up_date"])
+
+    # Keep the finding and its date in the artifact, out of the CLI log.
+    path = pathlib.Path("sample-directory") / ARTIFACT.name
+    log = io.StringIO()
+    with patch.object(B, "write", return_value=(path, out)), \
+            contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+        assert B.main() == 0
+    text = log.getvalue()
+    assert "observed change" in text and ARTIFACT.name in text
+    assert finding["answer"] not in text and f["the_presentation_changed_on"] not in text
+    assert path.parent.name not in text
     return ("the 2025-05-02 statement drops the Net Metering Account Summary block "
             "while keeping the same true-up date and the same 'not payable' status — "
             "a presentation change, not a billing-mode change")

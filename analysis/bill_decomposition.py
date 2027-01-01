@@ -2118,10 +2118,7 @@ def main():
           f"arrangement: ${wp['cca_side']['total_usd']} vs "
           f"${wp['bundled_side']['total_usd']} = ${wp['difference_usd']} "
           f"({wp['difference_pct']}%)")
-    print(f"billing mode: {out['billing_mode']['finding']['answer']}; presentation "
-          f"changed on "
-          f"{out['billing_mode']['finding']['what_changed_and_when']['the_presentation_changed_on']}")
-    print(f"wrote {path}")
+    print(f"wrote {path.name}")
     return 0
 
 
