@@ -118,8 +118,8 @@ one". Secrets (API keys, monitoring tokens) go only into a gitignored
 without `household.yaml`. (The "private inputs" section below shows what the withheld files
 look like.)
 
-**2 · Add your personal PII patterns.** Create `private/pii-rules.toml` with your own name,
-address, and account/meter numbers (see `CLAUDE.md` §4 for the format and the rule chain).
+**2 · Add your personal PII patterns.** Create `private/pii-rules.toml` with your own
+name, address, and account/meter numbers (see `CLAUDE.md` §4 for the format and the rule chain).
 It stays local; the pre-commit hook picks it up automatically and checks staged text against those patterns. It does not check every filename or image.
 
 **3 · Run the analysis.** Three routes:

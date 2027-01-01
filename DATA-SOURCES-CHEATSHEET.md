@@ -1212,8 +1212,8 @@ answer for a reproduction, and the note then says so in plain words.
 
 **Each answer is a claim.** A review clause is published only when its answer is `true`.
 `reworked_after_review` may be `true` only when at least one review answer is `true`. Anything
-that is not a YAML boolean stops the render: the shipped placeholder, a quoted word, a tool
-name, or `null`.
+that is not a YAML boolean stops the render: the shipped placeholder, a quoted word,
+a tool name, or `null`.
 
 ```yaml
 id: provenance_ai_assisted

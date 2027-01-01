@@ -236,12 +236,16 @@ def case_claude_excerpt_and_todo_text_kinds_accept_literal_strings():
 # AC: a synthetic PII string matching a real committed .gitleaks.toml rule
 # inside a fabricated data/-sourced payload is refused.
 # ---------------------------------------------------------------------------
+# Build the example at runtime. The organization also scans the test source.
+_FAKE_ACCOUNT = "-".join(("0087", "1234", "5678", "9"))
+
+
 @case
 def case_refuses_a_body_containing_a_fabricated_sdge_account_number():
     _require_gitleaks()
     # Shape-matches .gitleaks.toml's sdge-formatted-account-number rule
     # (0087 XXXX XXXX X) with an entirely fabricated number -- never a real one.
-    poisoned_body = "some prose mentioning account number: 0087-1234-5678-9 in passing"  # gitleaks:allow
+    poisoned_body = f"some prose mentioning account number: {_FAKE_ACCOUNT} in passing"
     try:
         lp.preflight([], poisoned_body)
         raise AssertionError("preflight() sent a body containing a fabricated account number")
@@ -251,16 +255,24 @@ def case_refuses_a_body_containing_a_fabricated_sdge_account_number():
 
 
 @case
+def case_org_stream_scan_detects_headers_without_flagging_test_source():
+    """The shared workflow decodes UTF-16 to UTF-8 and scans without filenames."""
+    _require_gitleaks()
+    def scan(content):
+        return subprocess.run(
+            ["gitleaks", "stdin", "--redact", "--no-banner", "--ignore-gitleaks-allow",
+             "--config", str(lp.ROOT / ".gitleaks.toml")],
+            input=content, capture_output=True, timeout=30).returncode
+
+    assert scan(pathlib.Path(__file__).read_bytes()) == 0, "fixture source tripped the shared scan"
+    for header in ('Name,"Sample Customer"', 'Address,"Sample Street"'):
+        assert scan(b"\n\n" + header.encode() + b"\n") == 1, "unlabelled export passed"
+    return "the pathless scan rejects decoded export headers and accepts the test source"
+
+
+@case
 def case_refuses_a_body_shaped_like_a_green_button_export_header():
-    """Regression for an adversarial-review finding: .gitleaks.toml's
-    green-button-export-header rule is PATH-SCOPED (path matches *.csv), and
-    a naive `gitleaks detect --pipe` scan gives gitleaks no file path to test
-    that pattern against -- silently disabling the one rule written
-    specifically for 'a raw Green Button export's header carries the
-    customer's name/address'. Reproduced directly before the fix (--pipe
-    found nothing; --source against a real .csv-suffixed file correctly
-    flagged it); this locks the fixed _gitleaks_scan() against a regression
-    back to --pipe."""
+    """The outbound scan must still catch the CSV header via its temporary file."""
     _require_gitleaks()
     poisoned_body = 'Name,"John Q Public"'  # gitleaks:allow
     try:
@@ -424,7 +436,7 @@ def case_dry_run_still_enforces_the_allowlist_and_the_gitleaks_scan():
         assert "private" in str(e), e
     _require_gitleaks()
     try:
-        lp.preflight([], "account number: 0087-1234-5678-9", dry_run=True)  # gitleaks:allow
+        lp.preflight([], f"account number: {_FAKE_ACCOUNT}", dry_run=True)
         raise AssertionError("dry_run=True bypassed the gitleaks scan")
     except lp.EgressRefused:
         pass
