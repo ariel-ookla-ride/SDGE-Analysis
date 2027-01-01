@@ -1,8 +1,9 @@
 # Rate data used in the SDGE plan analysis (captured July 24, 2026)
 
-All figures are $/kWh unless noted. These were transcribed from official sources on the
-capture date; utilities revise rates at least annually (SDGE typically Jan 1 / Jun 1,
-CEA Feb 1 / Jun 1). Re-verify before reusing.
+The [rate plan comparison](https://littledog-inds.github.io/SDGE-Analysis/#s3) uses June 2026 rates.
+These tables record the official rates available on July 24, 2026. Figures use $/kWh unless noted.
+Check the rates before you reuse them. Utilities revise rates at least annually,
+typically Jan 1 and Jun 1 for SDG&E and Feb 1 and Jun 1 for CEA.
 
 ## Sources
 - SDGE Total Rates Tables eff. 6/1/2026 (and 1/1/2026 where noted):

@@ -420,6 +420,16 @@ or `report-template.html`, or regenerating the report.
 Full requirements: REPORT-REQUIREMENTS.md, same section number. Read it completely before any regeneration.
 
 ## Repo map (what's public vs private)
+
+[The repository](https://github.com/littledog-inds/SDGE-Analysis) publishes
+[the live report](https://littledog-inds.github.io/SDGE-Analysis/) from `index.html` at the root of `main`.
+Use the Pages address for report sections and repository links for source files.
+Check both after a move. GitHub's file viewer shows HTML source.
+
+The [project workflows](.github/workflows/) include tests and a full-history Gitleaks scan.
+The [organization scan](.github/workflows/secrets.yml) also checks changed files.
+Keep Actions and shared workflows pinned to full commit hashes.
+
 - Public: `index.html`, `report-template.html`, `README.md`, `TECHNICAL.md`, `AGENTS.md`, `CLAUDE.md`, `REPORT-REQUIREMENTS.md`,
   `reusable-prompt.md`, `DATA-SOURCES-CHEATSHEET.md`, `household.example.yaml` (placeholders
   only — the filled copy lives at `private/household.yaml`), `requirements.txt`,

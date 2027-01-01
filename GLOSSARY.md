@@ -1,6 +1,8 @@
 # Glossary
 
-Plain-English definitions of every term of art used in this home-energy analysis (the report in `index.html` and its companion docs), written for homeowners rather than engineers; terms link to authoritative public sources where available.
+Look up a term from the [live report](https://littledog-inds.github.io/SDGE-Analysis/)
+or its companion guides. Entries link to public sources where available.
+For the calculations behind the report, see [Technical notes](TECHNICAL.md).
 
 ---
 
@@ -48,7 +50,7 @@ Plain-English definitions of every term of art used in this home-energy analysis
 
 **Rate escalation** — The assumed yearly percentage increase in electricity prices that a payback scenario applies. Each escalation rate that a payback scenario in this report applies is assumed; no artifact derives one from this household's bills. The fitted trends of delivery rates and of the delivery spread describe past bills and are not escalation inputs. A higher assumed rate shortens the escalated battery payback estimates; a simple payback does not use it.
 
-**Rate vintage** — The edition of the rate tables used to compute a dollar figure. This report's model uses June 2026 rates. Historical delivery rates explain part of the difference from actual bills. Every audited period billed the fixed charge in force today, so the fixed charge explains none of it. Missing historical rates and other unresolved terms prevent a complete explanation. Use actual bills for absolute spending; model differences remain conditional savings estimates. See [the bill audit](index.html#s10) and `data/reprice_by_vintage.json`.
+**Rate vintage** — The edition of the rate tables used to compute a dollar figure. This report's model uses June 2026 rates. Historical delivery rates explain part of the difference from actual bills. Every audited period billed the fixed charge in force today, so the fixed charge explains none of it. Missing historical rates and other unresolved terms prevent a complete explanation. Use actual bills for absolute spending; model differences remain conditional savings estimates. See [the bill audit](https://littledog-inds.github.io/SDGE-Analysis/#s10) and `data/reprice_by_vintage.json`.
 
 **Signed credit balance before settlement** — The sum of a year's signed monthly balances from the billing model: charges count as positive and export credits count as negative. It is not a payable bill. The model applies no annual true-up, no forfeiture of unused credits, no minimum charge and no payment for net surplus. When the balance falls below the year's fixed charges, the amount the household pays is not determined. The tariff stress test, the grandfathering range, the charging-shift scenarios and the package results report this quantity (`data/tou_structure_stress.json`, `data/nem3_grandfathering.json`, `data/behavior_rebuild.json`, `data/package_results.json`). A saving from those models is a change in this balance, not a payable-bill reduction.
 
@@ -76,7 +78,7 @@ Plain-English definitions of every term of art used in this home-energy analysis
 
 **DC vs AC rating** — Panels are rated in DC watts (here 10,050 W); inverters cap output in AC watts (here ~9,450 W). A modest DC-over-AC ratio is normal design, since panels rarely hit their lab-rated maximum on a roof.
 
-**Degradation** — The slow decline in panel output with age. Fitting this array's size-normalized yearly output for 2021–2025 gives a naive trend of 1.3–1.8%/yr of decline (`data/gross_import_decomposition.json`). That metric is not weather-normalized, and a single measured cleaning swung production 11.8%, so the true ageing rate is not determined here. These records do not establish component health. See [§9 of the report](index.html#s9) for the full workup.
+**Degradation** — The slow decline in panel output with age. Fitting this array's size-normalized yearly output for 2021–2025 gives a naive trend of 1.3–1.8%/yr of decline (`data/gross_import_decomposition.json`). That metric is not weather-normalized, and a single measured cleaning swung production 11.8%, so the true ageing rate is not determined here. These records do not establish component health. See [§9 of the report](https://littledog-inds.github.io/SDGE-Analysis/#s9) for the full workup.
 
 **Enphase Enlighten** — The monitoring website/app for Enphase solar systems, showing per-panel production; the source of this report's hourly consumption and daily production data. Other brands (SolarEdge, Tesla, SMA) have equivalents. [Enphase Enlighten](https://enlighten.enphaseenergy.com)
 
@@ -152,7 +154,7 @@ Plain-English definitions of every term of art used in this home-energy analysis
 
 **Degree-days (CDD/HDD)** — A weather yardstick: each degree the day's average temperature sits above 65°F adds one cooling degree-day (CDD); below 65°F, one heating degree-day (HDD). They let the report estimate how much of the bill is air conditioning and predict hot-vs-mild-summer costs. [EIA: degree-days](https://www.eia.gov/energyexplained/units-and-calculators/degree-days.php)
 
-**Electrification** — Replacing gas appliances, such as a water heater or furnace, with electric appliances. This report's heat-pump savings depend on appliance gas shares, operating hours, efficiency, electrical fit, and the replacement cost comparison. The water heater's gas share and the furnace's hourly heating schedule remain unmeasured, so the report gives the furnace payback for each heating-schedule case it prices. The preferred installation order of the two appliances is not determined: annual savings do not set a dated order. The model does not establish an unconditional purchase recommendation. See [the appliance cases](index.html#wh-real-interval).
+**Electrification** — Replacing gas appliances, such as a water heater or furnace, with electric appliances. This report's heat-pump savings depend on appliance gas shares, operating hours, efficiency, electrical fit, and the replacement cost comparison. The water heater's gas share and the furnace's hourly heating schedule remain unmeasured, so the report gives the furnace payback for each heating-schedule case it prices. The preferred installation order of the two appliances is not determined: annual savings do not set a dated order. The model does not establish an unconditional purchase recommendation. See [the appliance cases](https://littledog-inds.github.io/SDGE-Analysis/#wh-real-interval).
 
 **Electrification dividend** — This report's term for the money saved by driving on electricity instead of gasoline: the measured home-charging cost (plus estimated supercharging) versus what the same miles would cost at the cited state gasoline price and fleet fuel economy. It is about $3,612/yr here today, rising toward ~$4,442/yr once all charging lands super-off-peak.
 

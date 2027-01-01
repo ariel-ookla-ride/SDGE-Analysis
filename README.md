@@ -5,17 +5,13 @@
 
 ## [View the live report](https://littledog-inds.github.io/SDGE-Analysis/)
 
-**https://littledog-inds.github.io/SDGE-Analysis/**
+How much can one SDG&E household save by changing when it charges two EVs?
+The report compares free schedule changes with the cost of solar panels and batteries.
 
-The report is one HTML file with inline data. Fonts and Chart.js load from CDNs.
-Read it online, or open `index.html` locally. No package installation is needed to read it.
-GitHub's file viewer shows the HTML source; the link above opens the report.
-
-**Choose your path:**
-
-- Just want to see the report? [Read it live](https://littledog-inds.github.io/SDGE-Analysis/).
-- Want to run this on your own home? Jump to [Reproduce this for your own home](#reproduce-this-for-your-own-home--start-here).
-- Auditing the methods? Start with [TECHNICAL.md](TECHNICAL.md).
+- **Read the report.** Open it above or download `index.html` and open it in a browser.
+  GitHub's file viewer shows the source. The page includes the data and loads Chart.js and fonts from CDNs.
+- **Check a result.** Start with the [methods and data sources](https://littledog-inds.github.io/SDGE-Analysis/#s14).
+- **Use your own bills.** Follow the [household setup guide](#reproduce-this-for-your-own-home--start-here).
 
 **Report production**
 
@@ -24,11 +20,12 @@ GitHub's file viewer shows the HTML source; the link above opens the report.
 > conclusions went through independent and adversarial review, and the analysis was
 > re-worked to incorporate the findings.
 
-**Companion documents:**
-[**TECHNICAL.md**](TECHNICAL.md) — the full methods documentation: every script, data schema, algorithm, and validation chain, written so the analysis can be audited or rebuilt ·
-[**GLOSSARY.md**](GLOSSARY.md) — every term (NEM, TOU, PCIA, CAISO, phantom load…) in plain English ·
-[**DATA-SOURCES-CHEATSHEET.md**](DATA-SOURCES-CHEATSHEET.md) — the intake interview: every data source you need, field by field, to run this on your own home ·
-[**reusable-prompt.md**](reusable-prompt.md) — the AI prompt that rebuilds the entire analysis.
+**Companion documents**
+
+- [The methods guide](TECHNICAL.md) connects each calculation to its scripts, inputs, and checks.
+- [Glossary](GLOSSARY.md) explains the terms on the bill and in the report.
+- [Data checklist](DATA-SOURCES-CHEATSHEET.md) shows where to get each household input.
+- [Reusable prompt](reusable-prompt.md) guides an assistant through intake, analysis, and report preparation.
 
 This report answers eleven energy questions for one SDG&E Coastal home with two EVs.
 It compares utility costs, solar, EV charging, hypothetical home and portable batteries, balcony solar, and electrification.
@@ -61,7 +58,7 @@ Its eleven questions cover these decisions:
 - Gas appliances, heat-pump scenarios, and electrical service constraints.
 - Grid-carbon estimates, NEM economics, and uncertain future tariff changes.
 
-[Question 11](index.html#balcony-solar) asks whether balcony solar adds savings, whether the complete purchase is worthwhile, and how long payback takes.
+[Question 11](https://littledog-inds.github.io/SDGE-Analysis/#balcony-solar) asks whether balcony solar adds savings, whether the complete purchase is worthwhile, and how long payback takes.
 It separates panels, a portable battery, and their combined purchase. It also tests each addition after proposed home storage.
 Each purchase uses its own additional modeled saving after the free schedule change.
 
@@ -84,43 +81,43 @@ Monitoring vendors use different formats. Check quantity definitions and time co
 
 ## Reproduce this for your own home — start here
 
-The validators, billing engine, audit method, and report shell are reusable.
-Each household needs results from its own inputs. The committed `data/*` files and `index.html` are
-**this house's results**, `analysis/rates.py` carries this house's bill-derived tariff, and a
-handful of per-house parameters live as labeled constants in the scripts (each is marked at
-the point of use; the manual route below names the ones you must change). Yours get
-regenerated from your own data, so replace them rather than editing them.
+Use the validators, billing engine, and report template with your own inputs.
+The files in `data/` and `index.html` describe this household. Regenerate them from your records.
+Check the tariff in `analysis/rates.py` and the household constants in each script before you run it.
 
-**0 · Blank slate.** Start a separate repository for your household:
+**0 · Start a separate repository.** Run these commands in a new directory.
+The archive copies the tracked files without the project's Git history.
 
-```bash
-git clone https://github.com/littledog-inds/SDGE-Analysis.git my-energy-analysis
+```sh
+git clone --depth 1 https://github.com/littledog-inds/SDGE-Analysis.git
+mkdir my-energy-analysis && git init -b main my-energy-analysis
+git -C SDGE-Analysis archive HEAD | tar -x -C my-energy-analysis
 cd my-energy-analysis
-rm -rf .git && git init -b main         # fresh repo: keep the tooling, not this house's history
-mkdir -p private/1-raw-data             # your raw exports land here (gitignored, never pushed)
-brew install gitleaks                   # or see gitleaks docs for other platforms
-git config core.hooksPath .githooks     # run the local secret/PII scan on each commit
+mkdir -p private/1-raw-data
+brew install gitleaks                   # macOS
+git config core.hooksPath .githooks
 ```
 
-**1 · Run the intake interview.** Work through [`DATA-SOURCES-CHEATSHEET.md`](DATA-SOURCES-CHEATSHEET.md),
-a per-field interview spec (`id` / `question` / `type` / `required_if` / `where` /
-`privacy` tier). You can read it yourself, or hand `reusable-prompt.md` to an assistant and
-have it walk you through the questions section by section, operating the portals while you
-handle the logins. Raw files (interval export, 12 months of detailed bills, production records,
-rate tables) go in `private/1-raw-data/`; per-house facts go in `private/household.yaml`
-(copy `household.example.yaml` and replace every placeholder); log progress per field id in
-`private/intake-status.md`. The `has_ev` and `has_gas` flags in that file decide which
-analyses apply, and a wrong flag stops the pipeline: the scripts fail closed both ways. A
-flag set true with its inputs missing is an incomplete intake, and a flag set false with
-those inputs present is a contradiction. Absence of data is never read as "you don't have
-one". Secrets (API keys, monitoring tokens) go only into a gitignored
-`.env`. Analysis may not start while any required field is missing: the scripts fail closed
-without `household.yaml`. (The "private inputs" section below shows what the withheld files
-look like.)
+If you maintain an existing clone of [this project](https://github.com/littledog-inds/SDGE-Analysis),
+check `git remote -v`. If `origin` still points to the previous owner, run
+`git remote set-url origin https://github.com/littledog-inds/SDGE-Analysis.git`.
+Keep your own repository or fork as the remote for your household's analysis.
 
-**2 · Add your personal PII patterns.** Create `private/pii-rules.toml` with your own
-name, address, and account/meter numbers (see `CLAUDE.md` §4 for the format and the rule chain).
-It stays local; the pre-commit hook picks it up automatically and checks staged text against those patterns. It does not check every filename or image.
+**1 · Gather your records.** Follow the [data checklist](DATA-SOURCES-CHEATSHEET.md) yourself or
+give the [reusable prompt](reusable-prompt.md) to an assistant. Handle portal logins yourself.
+
+- Put interval exports, 12 months of detailed bills, production records, and rate tables in `private/1-raw-data/`.
+- Copy `household.example.yaml` to `private/household.yaml` and replace every placeholder.
+- Record progress by field ID in `private/intake-status.md`. The checklist gives each field's type, source, privacy level, and conditions.
+- Keep API keys and monitoring tokens in the gitignored `.env` file.
+
+Complete the required intake fields before you start. Answer the review questions in section I after the run. The scripts stop if `household.yaml` is missing.
+They also stop if `has_ev` or `has_gas` conflicts with the inputs in either direction.
+A missing export alone cannot tell you whether the household has an EV or gas service.
+
+**2 · Protect your personal information.** Add patterns for your name, address, account, and meter
+numbers to `private/pii-rules.toml`. Follow [CLAUDE.md](CLAUDE.md) §4.
+The pre-commit hook checks staged text against these local patterns. Check filenames and images yourself.
 
 **3 · Run the analysis.** Three routes:
 - **AI route:** paste [`reusable-prompt.md`](reusable-prompt.md)
@@ -228,24 +225,17 @@ privacy note.
 
 ## Publish with GitHub Pages
 
-```bash
-# Run from the root of the repository you initialized in step 0.
-git add . && git commit -m "My energy analysis"
-# Create your repository on GitHub after the privacy checks below, then:
-git remote add origin https://github.com/<you>/my-energy-analysis.git
-git push -u origin main
-```
-
-Use GitHub's [publishing-source instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
-For branch publishing, select Settings → Pages → Deploy from a branch, then `main` and the root folder.
-A private repository does not by itself make its Pages site private. Check site access before publication.
+This project's [live report](https://littledog-inds.github.io/SDGE-Analysis/) uses `index.html` at the root of `main`.
+For your own site, check what the public can see before you push any files.
+A private repository can have a public Pages site.
 
 > ### Privacy note
 > Keep raw intervals, bill PDFs, monitoring exports, and private-only intake fields in gitignored `private/`.
 > Keep secrets in gitignored `.env`. Never force-add raw private files.
 > Enable the pre-commit hook with `git config core.hooksPath .githooks`.
 > The hook runs gitleaks and the intake-tier check. Add personal patterns to local-only `private/pii-rules.toml`.
-> [CI](.github/workflows/gitleaks.yml) scans history with generic rules; it cannot check your local personal patterns.
+> [Gitleaks](.github/workflows/gitleaks.yml) scans Git history. The [organization workflow](.github/workflows/secrets.yml)
+> checks changed files. Neither can check your local personal patterns.
 > Check tracked private paths with `git ls-files private/ | rg -v '^private/README\.md$'`; expect no output.
 > This path check establishes placement only. It does not establish the absence of PII.
 > The gates test for identifiers and for the private values you configure. They do not test
@@ -257,13 +247,34 @@ A private repository does not by itself make its Pages site private. Check site 
 > [research/privacy-linkage-review.md](research/privacy-linkage-review.md)).
 > Complete the privacy and publication gates in CLAUDE.md §4 and §9 before publishing.
 
+Review the staged files before you commit. Stop if the list includes raw data or secrets.
+
+```sh
+git add .
+git diff --cached --name-status
+git diff --cached
+```
+
+After the checks pass, create an empty GitHub repository named `my-energy-analysis`.
+Replace `YOUR-ACCOUNT` with its owner.
+
+```sh
+git commit -m "My energy analysis"
+git remote add origin https://github.com/YOUR-ACCOUNT/my-energy-analysis.git
+git push -u origin main
+```
+
+In **Settings → Pages**, select **Deploy from a branch**. Choose `main` and `/ (root)`, then save.
+Open the site address GitHub shows and check the report.
+See [GitHub Pages publishing sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+
 ## Repository layout
 
 | Path | Pushed to GitHub? | Contents |
 |---|---|---|
 | `index.html`, `report-template.html`, `README.md`, `TECHNICAL.md`, `GLOSSARY.md`, `CLAUDE.md`, `reusable-prompt.md`, `DATA-SOURCES-CHEATSHEET.md`, `household.example.yaml`, `requirements.txt`, `stage-private-data.sh`, `LICENSE`, `REPORT-REQUIREMENTS.md` | ✅ yes | Report, template, docs, config schema, reproduction tooling, and license. Identifiers removed: name, address, account and meter numbers, coordinates, monitoring-system ids |
 | `data/`, `analysis/`, `research/` | ✅ yes | Data, scripts, and rate research. The same identifiers are removed. Activity patterns remain visible as a stated, accepted disclosure: dated per-night demand flags, dated charger energy, dated peak times, bill dates and amounts, equipment and vehicle details, and raw-input hashes. The gates do not test linkage across these permitted fields; see [`research/privacy-linkage-review.md`](research/privacy-linkage-review.md) |
-| `.githooks/`, `.gitleaks.toml`, `.github/` | ✅ yes | The mechanical privacy enforcement (pre-commit gitleaks hook, generic scan rules, CI full-history re-scan) and the issue templates |
+| `.githooks/`, `.gitleaks.toml`, `.github/` | ✅ yes | Local privacy checks, full-history scans, issue forms, and shared organization workflows |
 | `private/1-raw-data/` | ❌ gitignored | Raw SDGE Green Button CSV (contains name/address/account/meter); Enphase SAM 8760 hourly load series (physical sensing point unresolved) (no identifiers, but reveals household occupancy patterns); CAISO raw day-cache |
 | `private/household.yaml`, `private/intake-status.md` | ❌ gitignored | Per-house config written by the intake interview (invoice, dates, vehicle specs…) + the per-field gathered/skipped log that gates Phase B |
 | `.env` | ❌ gitignored | Secrets only (PVOutput API key, monitoring tokens) — never in `household.yaml`, never committed |
@@ -482,11 +493,10 @@ unrelated repository.
 The committed `data/*` artifacts and `index.html` are one household's results, included
 as worked examples; regenerate them from your own data rather than republishing these.
 
-To report a method error or a number that does not reproduce,
-[Open an issue](https://github.com/littledog-inds/SDGE-Analysis/issues/new/choose);
-there are templates for figure errors, reproduction problems, and documentation questions,
-each with a privacy checklist so nothing personal lands in a public thread.
+[Open an issue](https://github.com/littledog-inds/SDGE-Analysis/issues/new/choose) for a figure error,
+a problem with reproduction, a documentation question, or another project change.
+Use the privacy checklist in the form. Keep bills, account details, and raw exports out of public threads.
 
 ---
 
-*README source review: October 24, 2026.*
+*README source review: January 1, 2027.*

@@ -1,10 +1,10 @@
 # High-cadence consumption: evidence and optional feasibility protocol
 
-**Status: household detection remains undetermined.** Stored EAGLE history and scripted
-collection diagnostics exist. Continuity qualification, device freshness, and controlled-load
-performance remain unresolved.
-This document prepares [issue #18](https://github.com/littledog-inds/SDGE-Analysis/issues/18).
-It contains no completed detection study, performance result, or main-report section.
+**We do not yet know which appliances we can detect in this home.**
+The proposed study for [issue #18](https://github.com/littledog-inds/SDGE-Analysis/issues/18)
+can use stored EAGLE readings and scripts that check data collection.
+The study still needs checks for gaps, stale readings, and performance under controlled loads.
+There are no detection results yet and no section in the main report.
 
 ## Availability and evidence limits
 

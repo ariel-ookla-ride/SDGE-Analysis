@@ -5,8 +5,10 @@ SDG&E's tool uses the last 12 months of billed usage priced at bundled SDG&E rat
 (their disclaimer: CCA generation costs are proxied by SDG&E generation and "do not
 reflect the actual CCA costs").
 
-## Their verdict
-"Your Best Plan" = **EV-TOU-5** (currently enrolled) — $4,519.65 est./yr.
+## SDG&E estimate on July 24, 2026
+
+SDG&E named **EV-TOU-5**, the plan in use that day, as "Your Best Plan" at an estimated $4,519.65 per year.
+The [rate plan comparison](https://littledog-inds.github.io/SDGE-Analysis/#s3) uses different usage dates.
 
 ## Full table ("View All (6)")
 

@@ -44,7 +44,12 @@ Confirmed asymmetry: discharge continuous max 11.5 kW vs. charge continuous max
   Equity Resiliency residential customers. Export credits depend on the applicable
   NEM-ST SC 10 metering/control rules. [Current NEM-ST SC 9(d), sheet 28, effective September 3, 2024](https://tariffsprd.sdge.com/view/tariff/?bookId=ELEC&tarfKey=871&utilId=SDGE).
 
-## Simulation results (see `data/battery_sim.json`, `data/backup_endurance.json`)
+## July 2026 simulation results
+
+The figures below come from the [original research notes](https://github.com/littledog-inds/SDGE-Analysis/blob/45c954b656d427097c1704691d9824a3fdd5b813/research/battery-research-notes.md).
+For current savings and backup estimates, see the [battery comparison](https://littledog-inds.github.io/SDGE-Analysis/#s6).
+The household has no installed battery.
+
 Arbitrage (per-interval, 90% RTE, charge from would-be exports + SOP grid top-up,
 discharge on-peak): 5P $779/yr · 10C $1,401 · PW3 $1,669 · 3×5P $1,737 ·
 2×10C $1,889 · PW3+Exp $2,032.
@@ -55,9 +60,13 @@ Backup endurance (hourly sim, 6pm outage start, solar recharge, 14-day cap):
 - Tier 2 house minus EV (~46 kWh/day): PW3 7 h (3 h); PW3+Exp 30 h (9 h)
 - Tier 3 incl. EV (~82 kWh/day): not practical; charge EV midday from array in outages.
 
-Recommendation recorded in report §6: 1× PW3 (or IQ 10C for ecosystem/warranty);
-expansion pack only if untrimmed Tier-2 overnight backup is required; do the free
-load-shifting first — it competes for the same on-peak kWh.
+The original notes list 89 h for the PW3 Tier 1 tenth percentile.
+The [original simulation output](https://github.com/littledog-inds/SDGE-Analysis/blob/45c954b656d427097c1704691d9824a3fdd5b813/data/backup_endurance.json)
+lists 90 h for `PW3|t1`. The reason for the difference is unknown.
+
+The July notes recommended the free schedule change first. Storage would compete for the same on-peak kWh.
+The notes favored 1× PW3 or an IQ 10C for its ecosystem and warranty.
+They reserved the expansion pack for homes that need untrimmed Tier 2 backup overnight.
 
 ## Sources
 - solarreviews.com (PW3 cost guide 2026), nuwattenergy.com (IQ 5P/10C, PW3 reviews),
