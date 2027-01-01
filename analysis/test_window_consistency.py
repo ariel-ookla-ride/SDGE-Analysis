@@ -2017,6 +2017,8 @@ SITES = [
      "states the model window's day or interval count"),
     ('TECHNICAL.md', ' of <<intervals|comma>> intervals with simultaneous import',
      "states the model window's day or interval count"),
+    ('TECHNICAL.md', 'BSC × model_window.DAYS` (<<days>> days here)',
+     'the daily fixed charge applies to each day in the model window'),
     ('TECHNICAL.md', 'own clear-day sample, <<start|iso>>..<<soil.end|iso>>\n(`temperature_sensitivity',
      'states the model window'),
     ('TECHNICAL.md', 'extended before <<start|iso>> (`data/weather_daily_tmean.csv`',
@@ -2472,6 +2474,53 @@ def case_every_document_window_statement_is_a_listed_site():
             + ", ".join(f"{v} {k}" for k, v in sorted(autos.items())))
 
 
+def case_privacy_inventory_matches_public_files():
+    """Every public table needs a disclosure. Count records in their own windows."""
+    text = (ROOT / "research/privacy-linkage-review.md").read_text()
+    inventory = text.split("## Per-file record:")[1].split("## Quasi-identifiers")[0]
+    tables = _tables(ROOT)
+    rows = {name: line for line in inventory.splitlines() if line.startswith("| `")
+            for name in re.findall(r"(?:^|, )`([\w.-]+\.(?:csv|json))`", line.split("|")[1].strip())}
+    assert rows.keys() == tables.keys(), rows.keys() ^ tables.keys()
+    assert f"({len(tables)} files," in text
+    for name, row in rows.items():
+        if name.endswith(".csv") and " rows" in row.split("|")[2]:
+            n = len(next(iter(tables[name].values())))
+            assert f" {n} rows" in row.split("|")[2], (name, n)
+
+    nbc = tables["nbc_bill_reconciliation.json"]
+    carbon = tables["carbon_fullyear_results.json"]["coverage"]
+    heat = tables["heat_pump_conversion.json"]["therm_allocation"]
+    gas = tables["all_electric_endgame.json"]["gas_usage_by_period_kind"]
+    partial = [m["days_with_readings"] for m in gas["calendar_month_meter_therms"]["months"]
+               if not m["complete_month"]]
+    archive = set(tables["soiling_production.csv"]["date"])
+    current = set(tables["pvoutput_daily.csv"]["date"])
+    earlier = sum(d < min(current) for d in archive)
+    service = tables["service_headroom.json"]
+    peaks = len(service["maximum_demand"]["by_month"])
+    ev = tables["behavior_rebuild.json"]["scenario_assumptions"]
+    backward = {v["shift_delay"]["kwh_placed_by_backward_search"]
+                for v in ev.values() if "shift_delay" in v}
+    assert backward == {0}, "reassess end-of-window EV disclosure"
+    # test_corpus_consistency checks the reconciled and excluded bill counts.
+    for phrase in (f"{len(nbc['dst_days'])} daylight-saving dates",
+                   f"{len(nbc['unbilled_interval_days'])} unbilled days",
+                   f"{len(carbon['covered_dates'])} measured dates",
+                   f"{len(carbon['missing_dates'])} dates with interpolated values",
+                   f"{len(tables['reprice_by_vintage.json']['per_period'])} rows | Period start and end",
+                   f"names {len(heat['statements_with_clipped_heating'])} statement dates",
+                   "partial months have " + " and ".join(map(str, partial)) + " days",
+                   f"{earlier} earlier dates in `soiling_production.csv`",
+                   f"{earlier} precede the model year and {len(archive & current)} overlap",
+                   f"{service['provenance']['window_days']}-day meter export",
+                   f"each of {peaks} months", "places 0.0 kWh in each EV scenario"):
+        assert phrase in text, f"privacy review needs {phrase!r}"
+    assert "place 0.0 kWh by backward search" in rows["behavior_rebuild.json"]
+    assert text.count(f"{peaks} monthly peaks") == 2
+    return f"privacy review covers {len(rows)} public files and their distinct dates"
+
+
 def _tracked_documents(root):
     import subprocess
     try:
@@ -2807,6 +2856,7 @@ CASES = [
     case_every_dated_artifact_value_is_classified_and_current,
     case_every_generator_date_literal_is_classified,
     case_every_document_window_statement_is_a_listed_site,
+    case_privacy_inventory_matches_public_files,
     case_every_tracked_document_is_scanned,
     case_every_other_window_is_read_from_its_source_and_used,
     case_known_inconsistencies_are_still_present_and_reported,

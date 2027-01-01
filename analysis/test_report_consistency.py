@@ -448,7 +448,9 @@ def case_no_retired_holiday_discrepancy_note():
     """
     for phrase in RETIRED_HOLIDAY_PHRASES:
         assert phrase not in HTML, f"retired explanation still present: {phrase!r}"
-    return "the retired holiday-convention explanation is gone from the report"
+    for path in ("TECHNICAL.md", "README.md", "GLOSSARY.md", "report-template.html"):
+        assert "holiday convention" not in (ROOT / path).read_text().lower(), path
+    return "the retired holiday-convention explanation is gone from the report and guides"
 
 
 def case_report_import_and_export_totals_match_the_artifact():
@@ -1784,6 +1786,19 @@ def case_tornado_battery_sensitivity_matches_extended_results():
     return "the §6 tornado payback-sensitivity sentence matches extended_results.json's tornado_battery"
 
 
+def case_package_method_names_the_integrated_dispatch_source():
+    """The behavior-only battery policy cannot reproduce the published package."""
+    methods = re.findall(r"<li><b>Package math:</b>(.*?)</li>", HTML, re.S)
+    assert methods, "missing package method"
+    for method in methods:
+        for script in ("behavior_rebuild.py", "battery_dispatch_policies.py", "package_results.py"):
+            assert script in method, f"package method omits {script}"
+    mid = _data_321("package_results.json")["packages"]["MID"]
+    assert mid["battery_alone_post_ev_fix_yr"] == DISPATCH["post_behavior"]["mid"]["battery_marginal"]
+    assert "it differs from the model window" not in TEMPLATE_HTML
+    return "the package method distinguishes the free shift from integrated dispatch"
+
+
 def case_ev_fleet_fuel_cost_matches_extended_results():
     """issue #112: the §9 EV-fleet fuel-cost paragraph and its supercharging
     upper-bound bullet are hand-written, not templated -- lock every cited
@@ -1797,10 +1812,15 @@ def case_ev_fleet_fuel_cost_matches_extended_results():
     m = re.search(r"<p>The gasoline comparison uses.*?</p>(?:\s*<p>.*?</p>){2}", HTML, re.S)
     assert m, "§9 electrification-dividend paragraph not found in index.html"
     para = m.group(0).replace("<code>", "").replace("</code>", "")
+    stats = _data_321("extra_results.json")["ev_fleet"]["tesla_app_stats_12mo"]
+    assert stats["combined"]["supercharger_kwh"] == ed["supercharge_kwh"], (
+        "check the source of Supercharging energy")
+    # test_corpus_consistency derives the two Charge Stats dates from this record.
     checks = [
-        f"costs an estimated {_fmt_usd(ed['total_ev_fuel_cost'])}/yr",
-        f"Home charging contributes {_fmt_usd(ed['home_ev_cost_current_rates'])} for {ed['home_ev_kwh']:,} kWh at current rates",
-        f"Supercharging contributes {_fmt_usd(ed['supercharge_cost_est'])} for {ed['supercharge_kwh']:,} kWh at about ${sc['sc_price_est']:.2f} per kWh",
+        "That energy comes from Tesla Charge Stats for",
+        f"estimate of {_fmt_usd(ed['total_ev_fuel_cost'])}/yr combines records with different start and end dates",
+        f"Home charging in the model year costs {_fmt_usd(ed['home_ev_cost_current_rates'])} for {ed['home_ev_kwh']:,} kWh at current rates",
+        f"Supercharging adds {_fmt_usd(ed['supercharge_cost_est'])} for {ed['supercharge_kwh']:,} kWh at about ${sc['sc_price_est']:.2f} per kWh",
         f"costs an estimated {_fmt_usd(ed['gas_counterfactual_cost'])}/yr",
         (f"about {_fmt_usd(ed['dividend_yr'])}/yr in fuel savings. With home charging fully in super-off-peak, "
          f"modeled home charging cost falls to {_fmt_usd(ed['home_ev_cost_if_all_sop'])} and estimated fuel savings rise to about "
@@ -9214,6 +9234,7 @@ CASES = [
     case_bill_decomposition_finding_matches_the_artifact,
     case_carbon_dispatch_tradeoff_paragraph_matches_the_artifact,
     case_tornado_battery_sensitivity_matches_extended_results,
+    case_package_method_names_the_integrated_dispatch_source,
     case_ev_fleet_fuel_cost_matches_extended_results,
     case_gas_hdd_decomposition_matches_extended_results,
     case_nbt_flat_credit_sensitivity_matches_the_artifacts,
@@ -11123,6 +11144,8 @@ Low-import days measured selection: 14 days with	This summarizes the same utilit
 Matched panel returns: each battery with and wit	Matched panel returns: each battery with and without new PV
 Measure a selected appliance before applying who	Measure a selected appliance before applying whole-meter savings to an appliance-only connection.
 Midday exports earn little. Since the 2026 TOU c	The lower surplus credit does not apply here (§8).
+Mileage and the two charging records cover diffe	The estimate uses published gasoline prices and fleet fuel economy, plus an assumed Supercharging price.
+Mileage and the two charging records cover diffe	The records do not establish a total charging cost for one matched year.
 Modeled annual balance before settlement at cons	Both figures are signed annual balances before settlement.
 Modeled annual balance before settlement at cons	Both figures are signed annual balances before settlement.
 Modeled annual balance before settlement at cons	It is not directly comparable with these balances; §10 decomposes the gap.
@@ -11234,10 +11257,10 @@ One aggregate controller and total standby apply	The AC-coupled PV proxy clips o
 One more kW of panels earns about $484/yr modele	That ratio compares two modeled values; it is not an amount this addition puts at risk.
 Other off-peak hours: The detector finds 1,054.1	It combines morning and afternoon hours, so it does not establish how much charging ran past 6am.
 Other off-peak hours: The detector finds 1,054.1	The dollar share of this band is not determined.
-Package savings compare runs of analysis/behavio	No federal ITC enters the model because it expired after 2025.
-Package savings compare runs of analysis/behavio	SGIP is not assumed.
-Package savings compare runs of analysis/behavio	Simple paybacks exclude discounting and escalation, so an escalation assumption does not change them.
-Package savings compare runs of analysis/behavio	The escalation scenarios in §13 grow annual savings instead, and each rate there is assumed.
+Package savings start with the free EV schedule 	No federal ITC enters the model because it expired after 2025.
+Package savings start with the free EV schedule 	SGIP is not assumed.
+Package savings start with the free EV schedule 	Simple paybacks exclude discounting and escalation, so an escalation assumption does not change them.
+Package savings start with the free EV schedule 	The escalation scenarios in §13 grow annual savings instead, and each rate there is assumed.
 Panel space is a separate blocker. The panel has	The furnace heat pump reuses the AC circuit and frees no space.
 Panel space is a separate blocker. The panel has	The gas water heater has no existing 240 V circuit to reuse.
 Panel-only subtotal payback	Panel-only subtotal payback
@@ -12691,7 +12714,7 @@ s11	$28,000 — crosses the ITC-net $26,492	$28,000 $26,492
 s11	$34,700	$34,700
 s11	$39,700 — crosses the gross $37,845; $39,687 to 	$39,700 $37,845 $39,687 $1,842
 s11	$4,900	$4,900
-s11	At June 1, 2026 rates, the same usage year costs	$9,405 $4,431 $4,950 $0.30 $0.42
+s11	At June 1, 2026 rates, the same usage year costs	$9,405 $4,431 $4,974 $0.30 $0.42
 s11	If the 30% federal ITC was claimed, the $26,492 	30% $26,492 77%
 s11	The $4,431 modeled annual balance before settlem	$4,431 $289.60 6.5% $481.24 10.9% $770.84 17.4%
 s11	The available bills show the limitation of a sin	4.0% 2.01yr 14.2% 35.1% 20.6% 21.1%
@@ -12777,7 +12800,7 @@ s14	Four policies simulate 15-minute operation for o	$1,660 $1,888 $2,266 $2,406
 s14	Grid data: SDG&E Green Button 15-min export (37,	365days
 s14	NBT counterfactual & price map ( §13 ): the prin	8¢
 s14	NEM-ST SC 1(f), sheet 6 specifies metered-interv	426days 1.245kWh 0.602kWh 1.56kWh
-s14	Package savings compare runs of analysis/behavio	$3,964
+s14	Package savings start with the free EV schedule 	$3,964
 s14	Plan-matrix scope: The §3 and §4 comparisons ran	$2,404 $2,406
 s14	Quiet-night floor method ( usage evidence ): ana	2kW 8,760hours 0.8%
 s14	Rates: SDG&E Total Rates Tables eff. 6/1/2026 (E	$0.02828 $0.00591 $0.79343 9.2kWh
@@ -13770,8 +13793,8 @@ _FIGURE_PINS_321 = {
     ("s10", "$1.36"): ("the smallest per-period CEA advantage", lambda: (
         f"${min(-v for v in _cca_period_deltas_321() if v < 0):.2f}")),
     # §11 and §12
-    ("s11", "$4,950"): ("the no-solar balance less the baseline, to the nearest $50", lambda: (
-        f"${round((_data_321('lifetime_payback.json')['nosolar_bill_usd'] - _data_321('package_results.json')['model_baseline_current_rates']) / 50) * 50:,}")),
+    ("s11", "$4,974"): ("the no-solar balance less the baseline, to the nearest dollar", lambda: (
+        f"${round(_data_321('lifetime_payback.json')['nosolar_bill_usd'] - _data_321('behavior_rebuild.json')['baseline']['model_bill']):,}")),
     ("s11", "$0.42"): ("the pre-2026 blended value per kWh",
                        lambda: f"${_data_321('lifetime_payback.json')['blended_old_tou']:.2f}"),
     ("s11", "$0.45"): ("the pre-2026 blended value without the March/April window", lambda: (

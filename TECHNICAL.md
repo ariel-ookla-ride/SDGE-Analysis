@@ -103,9 +103,9 @@ Two things to understand about the flow:
    monthly per-TOU-period netting with NBC on positive physical interval net at bill-derived
    rates, and was compared against the 12 actual bills. On EV-TOU-5 with CEA generation the
    two totals are $4,413.40 (`data/plan_results.csv`) and $4,431.21
-   (`data/behavior_rebuild.json`, `baseline.model_bill`): a 0.4% difference. The two scripts
-   differ in netting method, NBC basis, rate basis and holiday convention at once; no
-   committed script separates those four contributions (§6.3). Plan *rankings* come from the
+   (`data/behavior_rebuild.json`, `baseline.model_bill`): a 0.4% difference. Both scripts
+   assign the same hours to holidays. They differ in netting method, NBC basis and rate
+   basis. No committed script isolates the effect of each difference (§6.3). Plan *rankings* come from the
    table-rate plan scripts; battery and behavior *deltas* come from the canonical `rates.py`
    engine (§3.8, §3.13);
    absolute dollar levels in the report are anchored to actual bills, and forward projections
@@ -314,8 +314,8 @@ bundled-SDG&E generation, and emit the aggregate usage profiles.
 **Inputs.** The Green Button CSV only (path constant `CSV`).
 
 **Algorithm.**
-1. Load and window as in §3.0; assign `p3` (3-period TOU with holiday handling) and `p2`
-   (2-period, for TOU-DR2).
+1. Load the model year as in §3.0. Use `rates.period_at` for `p3` (3-period TOU with holiday
+   handling). Combine off-peak and super-off-peak for `p2` (2-period, for TOU-DR2).
 2. For each of the six plans × {CEA, SDGE}: build the per-interval rate vector; charges =
    Σ(`Consumption` × rate); credits = Σ(`Generation` × max(rate − NBC, 0)); energy = charges −
    credits. The CEA runs in this script add `CEA_RELIEF` to the generation rate.
@@ -325,7 +325,7 @@ bundled-SDG&E generation, and emit the aggregate usage profiles.
    month inside the window. A month takes the summer allowance when more than half of its
    intervals fall in June to October. On this dataset the credit is −$461.24/yr on each of
    the three plans (`data/plan_results.csv`, `baseline_credit`).
-4. Fixed charge = `BSC × 365`. Total = energy + baseline credit + fixed.
+4. Fixed charge = `BSC × model_window.DAYS` (365 days here). Total = energy + baseline credit + fixed.
 
 **The netting method, stated exactly.** This is not the `rates.py` engine (§3.12b).
 
@@ -6974,10 +6974,10 @@ The table-rate plan script (§3.2) gives $4,413.40 for EV-TOU-5 with CEA generat
 (`data/plan_results.csv`). Monthly per-TOU-period netting with NBC on positive physical
 interval net (`billing_model_nem.py`) gives **$4,431.21**. The two totals differ by $17.81
 (0.4%), against a model-to-bill gap of $467.08, so the choice between these two billing
-methods is not the source of the gap. The 0.4% combines four differences (netting method,
-NBC basis, rate basis, holiday convention); no committed script separates them. The model
-prices the *entire* year at current 6/1/2026 rates, while the statements span earlier
-tariffs, so rate vintage is one candidate for the gap. It is not the measured driver.
+methods is not the source of the gap. The engines use the same holiday calendar.
+They differ in netting method, NBC basis and rate basis. The analysis does not isolate
+each effect. The model prices the *entire* year at current 6/1/2026 rates. The statements
+span earlier tariffs, so rate vintage is one candidate for the gap. It is not the measured driver.
 Issue #3 measured it on two matched periods and found delivery price level barely moved
 while its shape rotated hard; §3.27 (`analysis/reprice_by_vintage.py`, issue #30) measures it over all 12 billing
 periods, against the actual UDC delivery tariff in force each period and the real fixed

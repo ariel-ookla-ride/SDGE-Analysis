@@ -817,6 +817,9 @@ SITES = (
      r"trailing (?P<g1>\d+) months, (?P<g2>[A-Z][a-z]{2} "
      r"\d{4})–(?P<g3>[A-Z][a-z]{2} \d{4}), battery\-side",
      {"g1": "tesla_months", "g2": "tesla_first_my", "g3": "tesla_last_my"}),
+    ("research/privacy-linkage-review.md:nbc_periods:inventory", _P, "subset",
+     r"(?P<g1>\d+) reconciled periods, (?P<g2>\d+) excluded periods",
+     {"g1": "nbc_periods", "g2": "nbc_excluded"}),
     ("research/privacy-linkage-review.md:gas_audit_statements:fixed-annual", _P,
      "audit",
      r"service periods for the (?P<g1>\d+) fixed annual statements "
@@ -842,6 +845,9 @@ SITES = (
      r"falls in the (?P<g1>\w+) periods that end before the (?P<g2>[A-Z][a-z]+ "
      r"\d{1,2}, \d{4}) window change",
      {"g1": "rc_before", "g2": "rc_date"}),
+    ("index.html:tesla_first_month:supercharging-cost", _I, "other",
+     r"Tesla Charge Stats for (?P<g1>[A-Z][a-z]+ \d{4}) to (?P<g2>[A-Z][a-z]+ \d{4})\.",
+     {"g1": "tesla_first_month", "g2": "tesla_last_month"}),
     ("index.html:tesla_first_month:charge-stats-covers", _I, "other",
      r"Tesla Charge Stats covers (?P<g1>[A-Z][a-z]+ \d{4}) to (?P<g2>[A-Z][a-z]+ "
      r"\d{4}) and",
@@ -1670,8 +1676,10 @@ def corpus_facts(root):
                 max(b[1] for b in bounds).isoformat())
 
     def nbc_subset():
-        periods = _json(root, "data/nbc_bill_reconciliation.json")["periods"]
-        return str(len(periods)), str(sum(int(p["days"]) for p in periods))
+        nbc = _json(root, "data/nbc_bill_reconciliation.json")
+        periods = nbc["periods"]
+        return (str(len(periods)), str(sum(int(p["days"]) for p in periods)),
+                str(len(nbc["excluded_periods"])))
 
     def gas_extremes():
         lo = min(gas, key=lambda r: float(r["therms"]))
@@ -1698,7 +1706,7 @@ def corpus_facts(root):
             "gas_audit_last_iso"),
            "data/gas_bill_summary.csv / SUMMARY_STATEMENTS_GAS / "
            "data/bill_periods_gas.csv", gas_audit_sample)
-    derive(("nbc_periods", "nbc_days"), "data/nbc_bill_reconciliation.json",
+    derive(("nbc_periods", "nbc_days", "nbc_excluded"), "data/nbc_bill_reconciliation.json",
            nbc_subset)
 
     def nbc_span():
