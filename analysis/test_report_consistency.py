@@ -10727,7 +10727,7 @@ def _is_limit_sentence_321(sentence):
 _LIMIT_BLOCK_OPENING_CHARS_321 = 48
 _INLINE_TAGS_321 = "b|i|em|strong|code|a|span|sup|sub|u|small|br|wbr|abbr|mark"
 _BLOCK_BREAK_321 = re.compile(rf"<(?!/?(?:{_INLINE_TAGS_321})\b)[^>]*>")
-_NOT_TEXT_321 = re.compile(_FIXED_PROSE_SCRIPT_STYLE_RE.pattern + r"|<!--.*?-->", re.S | re.I)
+_NOT_TEXT_321 = re.compile(_FIXED_PROSE_SCRIPT_STYLE_RE.pattern + r"|<!--.*?--!?>", re.S | re.I)
 _SENTENCE_BREAK_321 = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(§$−+])")
 
 
@@ -15137,7 +15137,7 @@ def _doc_sentences_323(name, text):
     tags removed. Markdown: a blank line or a table row ends a block."""
     if name.endswith(".html"):
         text = _FIXED_PROSE_SCRIPT_STYLE_RE.sub("\n\n", text)
-        text = text.replace("<!--", "\n\n").replace("-->", "\n\n")
+        text = re.sub(r"<!--|--!?>", "\n\n", text)
         text = re.sub(r"</?(?:p|li|tr|td|th|h\d|div|ul|ol|table|summary|details)\b[^>]*>",
                       "\n\n", text)
         text = htmlmod.unescape(re.sub(r"<[^>]+>", "", text))
@@ -15497,10 +15497,10 @@ def _claim_class_failures_323(texts):
 
 def case_mixed_case_script_and_style_blocks_are_not_prose():
     markup = ("<body><p>First.</p><SCRIPT type='text/javascript'>\nHidden.</sCrIpT >"
-              "<StYlE>Hidden.</STYLE\t><!-- Instruction. --><p>Last.</p></body>")
+              "<StYlE>Hidden.</STYLE\t><!-- Instruction. --!><p>Last.</p><!-- End. --></body>")
     assert _limit_blocks_321(markup) == ["First.", "Last."]
     assert _doc_sentences_323("report-template.html", markup) == [
-        "First.", "Instruction.", "Last."]
+        "First.", "Instruction.", "Last.", "End."]
     return "both checks skip mixed-case scripts and styles, only the template scan keeps comments"
 
 

@@ -768,7 +768,7 @@ _NAMED_TOOL_RE = re.compile(
 _CLAIM_SHAPES = (("review claim outside the provenance slot", _REVIEW_CLAIM_RE),
                  ("production claim outside the provenance slot", _PRODUCTION_CLAIM_RE),
                  ("named tool, vendor or model", _NAMED_TOOL_RE))
-_CLAIM_NOT_TEXT_RE = re.compile(r"<(script|style)(?=[\s/>]).*?</\1(?=[\s/>])[^>]*>|<!--.*?-->", re.S | re.I)
+_CLAIM_NOT_TEXT_RE = re.compile(r"<(script|style)(?=[\s/>]).*?</\1(?=[\s/>])[^>]*>|<!--.*?--!?>", re.S | re.I)
 _CLAIM_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 
 
