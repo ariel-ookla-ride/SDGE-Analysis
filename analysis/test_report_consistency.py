@@ -7663,7 +7663,7 @@ _FIXED_PROSE_MIN_CHARS = 30
 _FIXED_PROSE_HOLE_SPLIT_RE = re.compile(r"\s*(?:\{\{[A-Z0-9_]+\}\}|\x00)\s*")
 _FIXED_PROSE_TOKEN_RE = re.compile(r"\{\{[A-Z0-9_]+\}\}")
 _FIXED_PROSE_TAG_RE = re.compile(r"<[^>]*>")
-_FIXED_PROSE_SCRIPT_STYLE_RE = re.compile(r"<(script|style)\b.*?</\1>", re.S | re.I)
+_FIXED_PROSE_SCRIPT_STYLE_RE = re.compile(r"<(script|style)(?=[\s/>]).*?</\1(?=[\s/>])[^>]*>", re.S | re.I)
 _FIXED_PROSE_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 
 # KNOWN drift, pinned line by line (issue #201). Each entry names one template
@@ -10727,7 +10727,7 @@ def _is_limit_sentence_321(sentence):
 _LIMIT_BLOCK_OPENING_CHARS_321 = 48
 _INLINE_TAGS_321 = "b|i|em|strong|code|a|span|sup|sub|u|small|br|wbr|abbr|mark"
 _BLOCK_BREAK_321 = re.compile(rf"<(?!/?(?:{_INLINE_TAGS_321})\b)[^>]*>")
-_NOT_TEXT_321 = re.compile(r"<script\b.*?</script>|<style\b.*?</style>|<!--.*?-->", re.S | re.I)
+_NOT_TEXT_321 = re.compile(_FIXED_PROSE_SCRIPT_STYLE_RE.pattern + r"|<!--.*?-->", re.S | re.I)
 _SENTENCE_BREAK_321 = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(§$−+])")
 
 
@@ -15496,8 +15496,8 @@ def _claim_class_failures_323(texts):
 
 
 def case_mixed_case_script_and_style_blocks_are_not_prose():
-    markup = ("<body><p>First.</p><SCRIPT type='text/javascript'>\nHidden.</sCrIpT>"
-              "<StYlE>Hidden.</STYLE><!-- Instruction. --><p>Last.</p></body>")
+    markup = ("<body><p>First.</p><SCRIPT type='text/javascript'>\nHidden.</sCrIpT >"
+              "<StYlE>Hidden.</STYLE\t><!-- Instruction. --><p>Last.</p></body>")
     assert _limit_blocks_321(markup) == ["First.", "Last."]
     assert _doc_sentences_323("report-template.html", markup) == [
         "First.", "Instruction.", "Last."]
