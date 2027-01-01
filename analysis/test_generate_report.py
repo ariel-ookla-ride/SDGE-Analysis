@@ -2244,6 +2244,9 @@ def case_claim_shapes_catch_review_and_production_claims_and_leave_data_words_al
 def case_the_whole_page_check_holds_claims_to_the_controlled_slot():
     """The page-level check sees what no fragment check can: a token value, a
     table cell, a human answer."""
+    markup = ("<p>Visible claim.</p><SCRIPT type='text/javascript'>\nHidden text.</sCrIpT >"
+              "<StYlE>Hidden rule.</STYLE\t><!-- Hidden comment. --!><p>Next claim.</p><!-- End. -->")
+    assert gr._claim_text(markup) == "Visible claim. Next claim."
     assert gr.provenance_claim_failures(_generated_page("The bills total a stated amount.")) == []
     # The slot itself contains the words the check refuses elsewhere.
     slot_words = gr._claim_text(gr.PROVENANCE_SENTENCE_REPLACEMENT)

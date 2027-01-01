@@ -7870,11 +7870,15 @@ all of it mix.
 Registered in `test_scripts_runnable.py` under `NEEDS_PRIVATE_ARCHIVE` (it needs the PDFs), so
 the §9 byte-for-byte gate covers it locally.
 
-**Tests** `analysis/test_bill_decomposition.py`, 30 cases. Twenty-nine run in a clean checkout
-against the committed artifact and the committed bill artifacts; only the regeneration case
-needs the private archive, and it skips with the reason named. The synthetic fixtures build
-their cells through the generator's own rate constructors, so an export cell in a fixture
-carries a `Settlement` exactly as a real one does.
+**Tests** A public checkout runs 38 of the 40 cases in `analysis/test_bill_decomposition.py` to completion.
+Two cases need the private archive to finish. One checks how the generator handles a missing statement.
+The other rebuilds the artifact and compares it byte for byte with the committed file.
+Both report a skip reason when the archive is unavailable.
+
+The command prints the cost summary and the output filename. The billing mode and the date
+when the statement layout changed stay in `data/bill_decomposition.json`.
+The synthetic tests use the generator's rate constructors, so each export cell carries a
+`Settlement` just as it does in the real data.
 
 *The type-level rule.* `case_a_settlement_non_price_refuses_every_arithmetic_use` walks
 twenty arithmetic, coercion and comparison routes on a `Settlement` (including `s or 0.0`,
