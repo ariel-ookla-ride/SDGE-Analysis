@@ -236,8 +236,6 @@ A private repository can have a public Pages site.
 > The hook runs gitleaks and the intake-tier check. Add personal patterns to local-only `private/pii-rules.toml`.
 > [Gitleaks](.github/workflows/gitleaks.yml) scans Git history. The [organization workflow](.github/workflows/secrets.yml)
 > checks changed files. Neither can check your local personal patterns.
-> Check tracked private paths with `git ls-files private/ | rg -v '^private/README\.md$'`; expect no output.
-> This path check establishes placement only. It does not establish the absence of PII.
 > The gates test for identifiers and for the private values you configure. They do not test
 > linkage across fields that are each permitted. The tracked files of this repository
 > show dated activity patterns. This is a stated, accepted disclosure: by the owner's
@@ -245,22 +243,31 @@ A private repository can have a public Pages site.
 > `data/service_headroom.json` and `data/wall_charger_daily.csv`, and no mitigation is
 > applied to them (see the layout table below and
 > [research/privacy-linkage-review.md](research/privacy-linkage-review.md)).
-> Complete the privacy and publication gates in CLAUDE.md §4 and §9 before publishing.
 
-Review the staged files before you commit. Stop if the list includes raw data or secrets.
+Stage the files from your repository root. Stop if either command fails or `git ls-files` lists any path.
 
 ```sh
-git add .
+git add . &&
+git ls-files -- private/ .env '.env.*' ':!private/README.md' ':!.env.example'
+```
+
+The path check excludes the public placeholder and example. It cannot detect personal details inside other files.
+Review every staged change, including filenames and images. Stop if you find raw data or secrets.
+
+```sh
 git diff --cached --name-status
 git diff --cached
 ```
 
-After the checks pass, create an empty GitHub repository named `my-energy-analysis`.
-Replace `YOUR-ACCOUNT` with its owner.
+Complete the pre-commit checks in [CLAUDE.md](CLAUDE.md) §4 and the publication checks in §9.
+Create an empty GitHub repository named `my-energy-analysis`. Replace `YOUR-ACCOUNT` with its owner.
+The commands below stop before the push if the commit, either history scan, or remote setup fails.
 
 ```sh
-git commit -m "My energy analysis"
-git remote add origin https://github.com/YOUR-ACCOUNT/my-energy-analysis.git
+git commit -m "My energy analysis" &&
+gitleaks git --redact --config .gitleaks.toml . &&
+gitleaks git --redact --config private/pii-rules.toml . &&
+git remote add origin https://github.com/YOUR-ACCOUNT/my-energy-analysis.git &&
 git push -u origin main
 ```
 
