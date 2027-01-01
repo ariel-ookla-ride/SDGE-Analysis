@@ -1,7 +1,7 @@
 name: Reproduction problem
 description: You are running this on your own home and something in the pipeline fails.
 title: "[repro] "
-labels: ["reproduction"]
+labels: ["reproduction", "type: bug", "triage: needed"]
 body:
   - type: markdown
     attributes:
@@ -59,3 +59,13 @@ body:
         non-SDG&E rates, partial-year data, and so on. Describe the shape, not the values.
     validations:
       required: false
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Verifiable checklist items evaluated before merge.
+      value: |
+        - [ ] Behavior implemented and covered by tests
+        - [ ] Lint, CI, and adversarial review pass
+    validations:
+      required: true
