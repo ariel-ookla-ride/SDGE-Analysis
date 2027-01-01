@@ -1,11 +1,11 @@
 # SDG&E Rate Plan Analysis
 
-[![gitleaks](https://github.com/ookla-ariel-ride/SDGE-Analysis/actions/workflows/gitleaks.yml/badge.svg)](https://github.com/ookla-ariel-ride/SDGE-Analysis/actions/workflows/gitleaks.yml)
+[![gitleaks](https://github.com/littledog-inds/SDGE-Analysis/actions/workflows/gitleaks.yml/badge.svg)](https://github.com/littledog-inds/SDGE-Analysis/actions/workflows/gitleaks.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-## [View the live report](https://ookla-ariel-ride.github.io/SDGE-Analysis/)
+## [View the live report](https://littledog-inds.github.io/SDGE-Analysis/)
 
-**https://ookla-ariel-ride.github.io/SDGE-Analysis/**
+**https://littledog-inds.github.io/SDGE-Analysis/**
 
 The report is one HTML file with inline data. Fonts and Chart.js load from CDNs.
 Read it online, or open `index.html` locally. No package installation is needed to read it.
@@ -13,7 +13,7 @@ GitHub's file viewer shows the HTML source; the link above opens the report.
 
 **Choose your path:**
 
-- Just want to see the report? [Read it live](https://ookla-ariel-ride.github.io/SDGE-Analysis/).
+- Just want to see the report? [Read it live](https://littledog-inds.github.io/SDGE-Analysis/).
 - Want to run this on your own home? Jump to [Reproduce this for your own home](#reproduce-this-for-your-own-home--start-here).
 - Auditing the methods? Start with [TECHNICAL.md](TECHNICAL.md).
 
@@ -94,7 +94,7 @@ regenerated from your own data, so replace them rather than editing them.
 **0 · Blank slate.** Start a separate repository for your household:
 
 ```bash
-git clone https://github.com/ookla-ariel-ride/SDGE-Analysis.git my-energy-analysis
+git clone https://github.com/littledog-inds/SDGE-Analysis.git my-energy-analysis
 cd my-energy-analysis
 rm -rf .git && git init -b main         # fresh repo: keep the tooling, not this house's history
 mkdir -p private/1-raw-data             # your raw exports land here (gitignored, never pushed)
@@ -483,7 +483,7 @@ The committed `data/*` artifacts and `index.html` are one household's results, i
 as worked examples; regenerate them from your own data rather than republishing these.
 
 To report a method error or a number that does not reproduce,
-[Open an issue](https://github.com/ookla-ariel-ride/SDGE-Analysis/issues/new/choose);
+[Open an issue](https://github.com/littledog-inds/SDGE-Analysis/issues/new/choose);
 there are templates for figure errors, reproduction problems, and documentation questions,
 each with a privacy checklist so nothing personal lands in a public thread.
 

@@ -186,7 +186,7 @@ SDG&E can supply service-point evidence during that process; customer calibratio
 Calibration, sensing location, and event duration matter before asserting a proved compliance breach.
 [SDG&E voltage investigation process](https://www.sdge.com/businesses/savings-center/services/power-quality)
 
-The table maps every acceptance criterion from [issue #19](https://github.com/ookla-ariel-ride/SDGE-Analysis/issues/19).
+The table maps every acceptance criterion from [issue #19](https://github.com/littledog-inds/SDGE-Analysis/issues/19).
 “Complete” describes the stated evidence scope, not formal compliance or causal attribution.
 
 | AC | Requested evidence | Status and remaining evidence |

@@ -3,7 +3,7 @@
 **Status: household detection remains undetermined.** Stored EAGLE history and scripted
 collection diagnostics exist. Continuity qualification, device freshness, and controlled-load
 performance remain unresolved.
-This document prepares [issue #18](https://github.com/ookla-ariel-ride/SDGE-Analysis/issues/18).
+This document prepares [issue #18](https://github.com/littledog-inds/SDGE-Analysis/issues/18).
 It contains no completed detection study, performance result, or main-report section.
 
 ## Availability and evidence limits
