@@ -1,31 +1,33 @@
 #!/usr/bin/env python3
-"""Reprice the 13-period billed year at its own tariff vintages (issue #30).
+"""Reprice the billed year at its own tariff vintages (issue #30).
 
-THE QUESTION. billing_model_nem.py prices the household's trailing 365-day
-window (2025-07-24..2026-07-23) entirely at frozen 6/1/2026 rates and prints
-roughly $4,901/yr. The bills for a DIFFERENT, bill-aligned 365-day window
-(2025-06-27..2026-06-26, the 13 statements in data/bill_periods_electric.csv
-that data/electric_bill_summary.csv also carries) accrued $3,282.22 of current
-charges. TECHNICAL.md has long attributed the ~$1,622 gap to "rate vintage" --
-the bills were rendered largely on cheaper 2025 tariffs. Issue #3 measured that
-claim on two matched periods and found it does not hold up: delivery PRICE
-LEVEL barely moved while its SHAPE rotated hard. This script actually measures
-the vintage effect over the whole billed year, using analysis/rates_history.py
-(the tariff actually in force on each historical date, sourced from the bill
-PDFs' own printed rate lines) -- and separates it from a second, previously
-unexamined confound: the two $4,901-vs-$3,282 figures are computed over
-DIFFERENT 365-day windows in the first place.
+THE QUESTION. billing_model_nem.py prices the household's model window
+(analysis/model_window.py) entirely at frozen 6/1/2026 rates and prints the
+native model total. The bills of the fixed bill audit (the statements in
+data/bill_periods_electric.csv that data/electric_bill_summary.csv also
+carries; their own service dates, which this script reads from the periods and
+never types) accrued the actual total. The gap between the two had long been
+attributed to "rate vintage" -- bills rendered on older, cheaper tariffs.
+Issue #3 measured that claim on two matched periods and found it does not hold
+up: delivery PRICE LEVEL barely moved while its SHAPE rotated hard. This
+script measures the vintage effect over the whole billed year, using
+analysis/rates_history.py (the tariff actually in force on each historical
+date, sourced from the bill PDFs' own printed rate lines) -- and separates it
+from a second confound: the model total and the billed total can be computed
+over DIFFERENT 365-day windows (window_effect, which is zero when the audit's
+service dates are the model window). Every figure, the period count and both
+windows are written to the artifact from the data; none is stated here.
 
 THE DECOMPOSITION. Eight quantities, chained so each is "the previous total
 plus one more correction," landing exactly on the actual bills. (The 5-term version's headline
 total_vintage_effect is unsupported: generation_and_fixed_charge_vintage_
-effect's -$281.59 was being counted almost entirely as "vintage," but
+effect was being counted almost entirely as "vintage," but
 analysis/cca_rate_extraction.py's own committed data/cca_generation_rates.csv
 independently proves CEA's charged per-TOU generation rate never moved once
-across the fixed 13-period audit and is IDENTICAL to rates.CEA's current table --
-re-verified fresh here, against these specific 13 periods, not assumed from
+across the fixed bill audit and is IDENTICAL to rates.CEA's current table --
+re-verified fresh here, against these specific periods, not assumed from
 that module's docstring (see "GENERATION RATE VINTAGE IS ZERO, BY EVIDENCE"
-below). That -$281.59 is a billed-versus-modeled generation difference; the
+below). That term is a billed-versus-modeled generation difference; the
 TOU-window-shape confound this script already names as a residual_total
 candidate is one candidate contributor to it, and its share is not
 determined (no run changes only the TOU calendar). The
@@ -41,13 +43,13 @@ dollars minus the continuous-window model, plus the restart artifact. This
 is the corrected, 8-term version.)
 
     native_window_total   billing_model_nem's own native rolling window
-                           (2025-07-24..2026-07-23), current vintage
+                           (analysis/model_window.py), current vintage
                            throughout, computed by calling bmn.bill()
                            unmodified -- fresh here, never hardcoded.
   + window_effect          = bill_window_all_current_vintage_modeled_total
                              - native_window_total
                            the effect of moving to the BILL-ALIGNED window
-                           (2025-06-27..2026-06-26), computed with bmn.bill()'s
+                           (now equal to the model window), computed with bmn.bill()'s
                            EXACT SAME current-vintage methodology on BOTH
                            sides -- a clean, same-methodology comparison.
   + generation_tou_window_effect
@@ -99,7 +101,7 @@ is the corrected, 8-term version.)
   + residual_total         = actual_total_sum - bill_window_own_vintage_total
                            whatever is left after every correction above: the
                            real, previously-undecomposed model-vs-bill gap.
-  = actual_total_sum       the bills' own accrued current_charges, $3,282.22.
+  = actual_total_sum       the bills' own accrued current_charges.
 
 total_vintage_effect (= delivery_vintage_effect + fixed_charge_vintage_effect
 -- generation, the CIP adder, and the state surcharge tax all deliberately
@@ -124,7 +126,7 @@ differently than the current-vintage side's single combined clamp would --
 contradicting the "contributes IDENTICALLY to both sides" claim below.
 _delivery_and_pcia_kwh() now VERIFIES this per bucket (raising SystemExit,
 naming the period/month/season/TOU cell and both nets, on any mismatch)
-instead of assuming it. On the real 13-period corpus it passes cleanly for
+instead of assuming it. On the real audit corpus it passes cleanly for
 every bucket -- confirmed both by an independent check run before writing
 this guard and by the guard itself running as part of every build(). Any
 future re-run against different usage data that DOES trigger a mismatch will
@@ -134,17 +136,12 @@ THE SOURCED-VS-TOTAL CAVEAT (this is a report-wording
 precision issue, not a code bug -- the numbers below were always correct).
 delivery_vintage_effect is a CLEAN comparison, but only over the kWh
 rates_history.py can actually source a historical delivery rate for.
-unpriced_delivery_limitation (see notes) already discloses that 1,168.3 kWh
-across 247 days -- the off-peak delivery bucket this household net-exported
-through for most of the analysis year -- has NO sourced historical rate at
-all, and that slice's own vintage effect is therefore folded into
-residual_total, indistinguishable there from a genuine model-vs-bill
-mechanics gap. total_vintage_effect is consequently the SOURCED, MEASURABLE
-portion of rate vintage, not a ceiling on the true total: if that unpriced
-slice's real historical delivery rate differed materially from today's, the
-true total vintage effect could be somewhat larger than total_vintage_effect
-reports. Any report text quoting total_vintage_effect as a percentage of the
-gap must say so.
+See notes.unpriced_delivery_limitation for the days and kWh without a
+sourced historical delivery rate. The model uses the current rate on both
+sides of that comparison. Any difference between the historical and current
+rates on those kWh stays in residual_total alongside any billing-model gap.
+The missing term could offset or reinforce total_vintage_effect. Any report
+that quotes the sourced share of the gap must state this limitation.
 
 This telescoping sum is a PURE ALGEBRAIC IDENTITY given the eight definitions
 above (each stage total minus the previous stage total, by construction) --
@@ -162,11 +159,11 @@ GENERATION RATE VINTAGE IS ZERO, BY EVIDENCE, NOT ASSUMPTION.
 _verify_cca_generation_rate_flat() reads data/cca_generation_rates.csv (built
 by analysis/cca_rate_extraction.py from every CCA-era bill PDF), filters to
 authority == "charged_tariff" rows for the three real TOU cells (on_peak,
-off_peak, super_off_peak) on exactly these 13 periods, and fails closed
+off_peak, super_off_peak) on exactly the audit's periods, and fails closed
 (SystemExit, naming the offending cell) unless EVERY period is represented and
 EVERY (season, TOU) cell's charged rate is both (a) identical across every
 period that bills it and (b) equal to rates.CEA's current value to 5 decimal
-places. On this corpus it passes cleanly: all 13 periods are covered, and all
+places. On this corpus it passes cleanly: all of the audit's periods are covered, and all
 six cells (summer/winter x on/off/sop) charge exactly rates.CEA's current
 values with zero variation. This is why generation_tou_window_effect's
 definition below EXCLUDES a "generation vintage" term entirely -- there is
@@ -264,7 +261,7 @@ boundary, read at the top of that module -- do not re-derive it here, cite it):
     delivery_only=True) call, which raises on the entire period the instant it
     meets one such day.
   * CEA/CCA generation RATE -- sourceable and PROVEN FLAT, by direct bill
-    evidence, for every one of these 13 periods (see "GENERATION RATE VINTAGE
+    evidence, for every one of the audit's periods (see "GENERATION RATE VINTAGE
     IS ZERO, BY EVIDENCE" above) -- but the real generation DOLLAR total is
     still substituted directly (bill_periods_electric.csv's cca_generation),
     identically in both the current-vintage and own-vintage totals, so it
@@ -303,6 +300,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import rates                                    # noqa: E402
 import rates_history                            # noqa: E402
 import billing_model_nem as bmn                 # noqa: E402
+import model_window as MW                       # noqa: E402
 
 
 def _repo_root():
@@ -330,8 +328,9 @@ SUMMARY_CSV = DATA / "electric_bill_summary.csv"
 # billing_model_nem's own native rolling window (its __main__ block) -- the
 # CURRENT-vintage figure this script decomposes against. Not the bill-aligned
 # window below; that mismatch is window_effect.
-NATIVE_WINDOW_END = dt.datetime(2026, 7, 24)
-NATIVE_WINDOW_DAYS = 365
+# It is the model window, set in ONE place: analysis/model_window.py.
+NATIVE_WINDOW_END = MW.END_EXCLUSIVE_DT
+NATIVE_WINDOW_DAYS = MW.DAYS
 
 
 def _period_dates(period):
@@ -345,10 +344,10 @@ def _period_dates(period):
 
 
 # ---------------------------------------------------------------------------
-# Step 1: load and cross-validate the 13-period corpus.
+# Step 1: load and cross-validate the audit corpus.
 # ---------------------------------------------------------------------------
 def _load_periods():
-    """The 13 CCA-billed periods common to bill_periods_electric.csv and
+    """The CCA-billed periods common to bill_periods_electric.csv and
     electric_bill_summary.csv, with every design-required invariant checked and
     the corpus refusing to load (SystemExit, naming the offender) if any fail."""
     if not PERIODS_CSV.exists():
@@ -368,7 +367,7 @@ def _load_periods():
         raise SystemExit(
             "reprice_by_vintage: electric_bill_summary.csv names periods absent from "
             f"bill_periods_electric.csv: {only_in_summary}. The two artifacts must agree "
-            "on the 13-period corpus; refusing to reprice a drifted corpus.")
+            "on the audit corpus; refusing to reprice a drifted corpus.")
 
     matched = [bpe_by_period[p] for p in sorted(summary_periods, key=lambda p: _period_dates(p)[0])]
     if len(matched) != len(summary_periods):
@@ -379,19 +378,20 @@ def _load_periods():
     bad_provider = [r["period"] for r in matched if r["generation_provider"] != "CCA"]
     if bad_provider:
         raise SystemExit(
-            "reprice_by_vintage: this script's design assumes every one of the 13 "
-            "corpus periods is CCA-billed (generation is substituted from the real "
+            "reprice_by_vintage: this script's design assumes every one of the "
+            f"{len(matched)} corpus periods is CCA-billed (generation is substituted from the real "
             "billed cca_generation figure, never modeled). Found non-CCA "
             f"generation_provider on: {bad_provider}. Refusing to silently do the "
             "wrong thing -- this script needs a bundled-period design before it can "
             "run on a corpus that includes one.")
 
     total_days = sum(int(float(r["days"])) for r in matched)
-    if total_days != 365:
+    if total_days != NATIVE_WINDOW_DAYS:
         raise SystemExit(
-            f"reprice_by_vintage: the 13 corpus periods' days column sums to "
-            f"{total_days}, not 365 -- the bill-aligned window is not a clean "
-            "365-day year; refusing to compare it against a 365-day model window.")
+            f"reprice_by_vintage: the {len(matched)} corpus periods' days column sums to "
+            f"{total_days}, not {NATIVE_WINDOW_DAYS} -- the bill-aligned window "
+            f"does not match the {NATIVE_WINDOW_DAYS}-day model window; refusing "
+            "to compare the two.")
 
     for r in matched:
         delivery = float(r["sdge_delivery"])
@@ -415,11 +415,15 @@ def _load_periods():
             sdge_delivery=float(r["sdge_delivery"]),
             cca_generation=float(r["cca_generation"]),
             current_charges=float(r["current_charges"]),
-            fixed_charge_total=float(r["fixed_charge_total"])))
+            fixed_charge_total=float(r["fixed_charge_total"]),
+            # which fixed charge the statement printed for this period: the
+            # flat Monthly Service Fee (before 2025-10-01) or the per-day
+            # Base Services Charge that replaced it
+            flat_fee_billed=bool((r.get("monthly_service_fee") or "").strip())))
 
     # _bill_window_all_current_vintage_modeled() filters the interval frame to
     # [out[0]["start"], out[-1]["end"]] and treats that as THE bill-aligned
-    # window -- correct only if the 13 periods are contiguous and
+    # window -- correct only if the audit's periods are contiguous and
     # non-overlapping (a gap would silently drop days from that window; an
     # overlap would silently double-count them). The days columns already sum
     # to 365 (checked above); the calendar span of the first-to-last date must
@@ -427,7 +431,7 @@ def _load_periods():
     window_span_days = (out[-1]["end"] - out[0]["start"]).days + 1
     if window_span_days != total_days:
         raise SystemExit(
-            f"reprice_by_vintage: the 13 periods span {window_span_days} calendar "
+            f"reprice_by_vintage: the audit's periods span {window_span_days} calendar "
             f"days from {out[0]['start']} to {out[-1]['end']}, but their own days "
             f"columns sum to {total_days} -- the periods are not contiguous (a gap "
             "or overlap), so the bill-aligned window cannot be treated as one "
@@ -441,7 +445,7 @@ def _load_periods():
 # ---------------------------------------------------------------------------
 def _check_coverage(available_dates, periods):
     """Fail closed, naming EVERY uncoverable period and its shortfall, if
-    usage.csv's date coverage does not fully span every one of the 13 periods.
+    usage.csv's date coverage does not fully span every one of the audit's periods.
     A gap here is a real limitation to report, not a bug to paper over."""
     problems = []
     for p in periods:
@@ -455,7 +459,7 @@ def _check_coverage(available_dates, periods):
                 f"{', ...' if len(missing) > 5 else ''})")
     if problems:
         raise SystemExit(
-            "reprice_by_vintage: usage.csv does not fully cover the 13-period bill "
+            "reprice_by_vintage: usage.csv does not fully cover the audit's bill "
             "window -- cannot reprice on partial data. Uncoverable periods:\n  "
             + "\n  ".join(problems))
 
@@ -472,7 +476,7 @@ def _check_slot_coverage(d_full, start, end):
     script already has and uses elsewhere wasn't applied to the bill-aligned
     window too. Called ONCE on the whole contiguous bill-aligned window
     (start..end, inclusive) rather than per period, since _load_periods()
-    already proves the 13 periods tile it with no gap or overlap."""
+    already proves the audit's periods tile it with no gap or overlap."""
     sub = d_full[(d_full.dt.dt.date >= start) & (d_full.dt.dt.date <= end)]
     rates.validate_interval_coverage(
         zip(sub.dt.dt.date, sub.dt.dt.hour + sub.dt.dt.minute / 60), start, end)
@@ -489,10 +493,10 @@ def _delivery_and_pcia_kwh(sub, period_label="(unlabeled)"):
     DEVIATION FROM THE LITERAL DESIGN (flagged, not hidden -- see the module
     docstring and the delivered report): design step 3c calls
     rates_history.bill_nem_monthly(frame, delivery_only=True) directly on the
-    whole period. Run against the real corpus, that raises for 11 of the 13
-    periods: this household net-EXPORTED during the off-peak TOU hours
-    (weekday 6-10am/2-4pm, weekend 2-4pm) on every single statement, in both
-    seasons, for most of the analysis year -- so no bill ever printed a
+    whole period. Run against the real corpus, that raises for the periods in
+    which this household net-EXPORTED during the off-peak TOU hours (weekday
+    6-10am/2-4pm, weekend 2-4pm); the artifact's unpriced_delivery_limitation
+    counts the days affected -- no bill ever printed a
     positive off-peak delivery kWh line there, and rates_history has no
     evidence to source a historical off-peak rate from (data/rate_vintages.csv:
     delivery/summer/off_peak is flagged "absent" 2024-05-25..2026-05-31;
@@ -530,7 +534,7 @@ def _delivery_and_pcia_kwh(sub, period_label="(unlabeled)"):
     it -- turning a structural property that was previously only true by
     construction on THIS dataset into a checked, tested fact about this run.
     Verified independently before this guard was added, and by the guard
-    itself on every call since: zero buckets in the real 13-period corpus
+    itself on every call since: zero buckets in the real audit corpus
     trigger it.
 
     THE MONTHLY RESTART (fixed after adversarial review pass 1, finding 2):
@@ -730,7 +734,7 @@ def _per_period_figures(d, row):
 # ---------------------------------------------------------------------------
 def _native_window_total(d_full):
     """billing_model_nem's own native 365-day rolling window
-    (2025-07-24..2026-07-23), current vintage throughout, computed exactly as
+    (analysis/model_window.py), current vintage throughout, computed exactly as
     that script's own __main__ block does -- from the SAME loaded frame
     (billing_model_nem.load() is a deterministic function of usage.csv, so
     filtering the already-loaded frame is byte-identical to a fresh load())."""
@@ -811,20 +815,20 @@ CCA_RATES_CSV = DATA / "cca_generation_rates.csv"
 
 def _verify_cca_generation_rate_flat(periods):
     """Confirm, ON THE DATA, that CEA's own charged per-TOU generation rate is
-    flat across every one of these 13 periods AND identical to rates.CEA's
+    flat across every one of the audit's periods AND identical to rates.CEA's
     current table -- the evidence generation_tou_window_effect's construction
     depends on (the prior version's
     generation_and_fixed_charge_vintage_effect was an unsupported "vintage"
     claim; analysis/cca_rate_extraction.py's own docstring already argues
-    CEA's rate never moved across the fixed 13-period audit, but this function
-    verifies that claim FRESH, against these specific 13 periods, rather than
+    CEA's rate never moved across the fixed bill audit, but this function
+    verifies that claim FRESH, against these specific periods, rather than
     trusting the docstring's corpus-wide claim to cover them without checking).
 
     Reads data/cca_generation_rates.csv, filters to authority == "charged_
     tariff" rows for the three real TOU cells (on_peak, off_peak, super_off_
-    peak) on exactly these 13 periods, and fails closed (SystemExit, naming
+    peak) on exactly the audit's periods, and fails closed (SystemExit, naming
     the offending period or cell) unless:
-      (a) every one of the 13 periods is represented, and
+      (a) every one of the audit's periods is represented, and
       (b) every (season, TOU) cell's charged rate is IDENTICAL across every
           period that bills it, and
       (c) that flat rate equals rates.CEA's current value to 5 decimal places.
@@ -850,7 +854,7 @@ def _verify_cca_generation_rate_flat(periods):
             f"reprice_by_vintage: {CCA_RATES_CSV} has no charged_tariff generation "
             f"rows for period(s) {missing} -- generation_tou_window_effect's "
             "construction assumes CEA's rate is sourceable and flat for every one "
-            "of the 13 periods; cannot verify that here, refusing to assume it")
+            "of the audit's periods; cannot verify that here, refusing to assume it")
     _SEASON_SHORT = {"summer": "S", "winter": "W"}
     # Inverted from rates_history's own long-for-short mapping rather than a
     # fresh {"on_peak": "on", ...} literal here: the TOU-label AST guard in
@@ -865,7 +869,7 @@ def _verify_cca_generation_rate_flat(periods):
     problems = []
     for (season, tou), rates_seen in sorted(seen.items()):
         if len(rates_seen) != 1:
-            problems.append(f"{season}/{tou}: not flat across the 13 periods: "
+            problems.append(f"{season}/{tou}: not flat across the audit's periods: "
                             f"{sorted(rates_seen)}")
             continue
         observed = next(iter(rates_seen))
@@ -894,8 +898,8 @@ def _verify_and_compute_generation_side_fees(periods):
         (tou_period == "clean_impact_plus", authority == "charged_tariff").
         Unlike core CEA generation, rates.py has NO current-vintage line for
         this at all, so there is nothing to compare it against for a
-        "vintage" claim -- but its own rate IS verified flat across the 13
-        periods (the same way core CEA generation is verified flat, not
+        "vintage" claim -- but its own rate IS verified flat across the
+        audit's periods (the same way core CEA generation is verified flat, not
         assumed), which is the evidence for calling its own vintage effect
         essentially zero.
       * the state surcharge tax (tou_period == "state_surcharge_tax",
@@ -934,21 +938,21 @@ def _verify_and_compute_generation_side_fees(periods):
         raise SystemExit(
             f"reprice_by_vintage: {CCA_RATES_CSV} has no clean_impact_plus row for "
             f"period(s) {missing_cip} -- cip_adder_usd's construction assumes every "
-            "one of the 13 periods carries this line item; cannot verify that here, "
+            "one of the audit's periods carries this line item; cannot verify that here, "
             "refusing to assume it")
     missing_surcharge = sorted(our_periods - {r["period"] for r in surcharge_rows})
     if missing_surcharge:
         raise SystemExit(
             f"reprice_by_vintage: {CCA_RATES_CSV} has no state_surcharge_tax row for "
             f"period(s) {missing_surcharge} -- state_surcharge_tax_usd's construction "
-            "assumes every one of the 13 periods carries this line item; cannot "
+            "assumes every one of the audit's periods carries this line item; cannot "
             "verify that here, refusing to assume it")
 
     cip_rates_seen = {round(float(r["rate_usd_per_kwh"]), 5) for r in cip_rows}
     if len(cip_rates_seen) != 1:
         raise SystemExit(
             "reprice_by_vintage: CEA's Clean Impact Plus product adder rate is NOT "
-            f"flat across the 13 periods: {sorted(cip_rates_seen)} -- reporting "
+            f"flat across the audit's periods: {sorted(cip_rates_seen)} -- reporting "
             "cip_adder_usd as a real dollar total does not depend on this, but the "
             "notes' 'essentially zero vintage effect' claim does; refusing to make "
             "that claim without checking")
@@ -1239,7 +1243,7 @@ def _residual_concentration_note(per_period):
             "billing_model_nem.load() assigns every historical 15-minute interval's "
             "TOU period via rates.period_at(), the CURRENT window rule, applied "
             "uniformly to every date in this analysis (both here and in the native "
-            "$4,901 model) -- a documented, pre-existing limitation of that reused, "
+            "model) -- a documented, pre-existing limitation of that reused, "
             "unmodified module (rates.py's own docstring: 'wrong for reproducing a "
             "historical statement, where it misallocates 250-360 kWh per period "
             "between off-peak and super-off-peak'), not something this script "
@@ -1251,7 +1255,39 @@ def _residual_concentration_note(per_period):
     )
 
 
-def _build_notes(per_period, agg):
+def fixed_charge_vintage_sentence(effect_usd, n_periods, n_flat_fee_periods):
+    """notes.fixed_charge_vintage_note, written from which fixed charge the
+    audit's periods actually billed. A regime effect exists only where a
+    period billed the flat Monthly Service Fee; an audit whose periods all
+    billed the Base Services Charge carries cent rounding and nothing else,
+    and the sentence must say so. n_flat_fee_periods None: the kinds were not
+    given, and the sentence names neither."""
+    head = f"fixed_charge_vintage_effect (${effect_usd:+.2f}) is "
+    tail = (" minus a continuous-window model of BSC*days at today's rate, with no "
+            "restart-scope sensitivity (BSC*days is linear in day-count).")
+    source = "bill_periods_electric.csv's fixed_charge_total"
+    if n_flat_fee_periods is None:
+        return (head + f"the real billed fixed charge ({source})" + tail)
+    if not 0 <= n_flat_fee_periods <= n_periods:
+        raise SystemExit(
+            f"fixed_charge_vintage_sentence: {n_flat_fee_periods} flat-fee periods "
+            f"out of {n_periods}")
+    if n_flat_fee_periods == 0:
+        return (head + "not a regime effect in this audit: every one of its "
+                f"{n_periods} periods billed the per-day Base Services Charge, the "
+                "charge in force today, and none billed the flat Monthly Service Fee "
+                "it replaced on 2025-10-01. The figure is the real billed fixed "
+                f"charge ({source})" + tail + " What remains is the statements' "
+                "per-period cent rounding.")
+    return (head + "genuinely a vintage/regime effect, not disputed: the real billed "
+            f"fixed charge (the flat Monthly Service Fee in {n_flat_fee_periods} of "
+            f"{n_periods} periods, before 2025-10-01, and the Base Services Charge in "
+            f"the other {n_periods - n_flat_fee_periods} -- both from {source})"
+            + tail + " SDG&E's fixed-charge structure genuinely changed (CPUC "
+            "Resolution E-5355), so this is a real structural billing difference.")
+
+
+def _build_notes(per_period, agg, n_flat_fee_periods=None):
     kwh = _kwh_reconciliation_notes(per_period)
     total_unpriced_kwh = sum(p["unpriced_delivery_kwh"] for p in per_period)
     total_unpriced_days = sum(p["unpriced_delivery_days"] for p in per_period)
@@ -1269,7 +1305,7 @@ def _build_notes(per_period, agg):
             "_verify_cca_generation_rate_flat() confirmed, against data/"
             "cca_generation_rates.csv (built by analysis/cca_rate_extraction.py "
             "from every CCA-era bill PDF), that CEA's charged per-TOU generation "
-            "rate is flat across all 13 selected audit periods AND identical to "
+            f"rate is flat across all {len(per_period)} selected audit periods AND identical to "
             "rates.CEA's current table for every one of the six (season, TOU) "
             "cells, to 5 decimal places -- direct bill evidence, not an assumption "
             "carried over from that module's own docstring. There is therefore NO "
@@ -1329,7 +1365,7 @@ def _build_notes(per_period, agg):
             "money bmn.bill()'s current-vintage model structurally never counts, "
             "in every year, regardless of vintage or window. Its own rate "
             "(_verify_and_compute_generation_side_fees()) is verified flat at "
-            "$0.001/kWh across all 13 periods, which is the evidence for calling "
+            f"$0.001/kWh across all {len(per_period)} periods, which is the evidence for calling "
             "its OWN vintage effect essentially zero -- unlike PCIA/NBC, this "
             "isn't assumed."),
         state_surcharge_tax_usd_explanation=(
@@ -1368,16 +1404,8 @@ def _build_notes(per_period, agg):
             "its sides come from the SAME per-bill-period-restarted calls, so this "
             "artifact cancels out of their difference."
         ).format(agg["delivery_restart_artifact_usd"], agg["pcia_restart_artifact_usd"]),
-        fixed_charge_vintage_note=(
-            f"fixed_charge_vintage_effect (${fixed_charge_vintage_effect:+.2f}) is "
-            "genuinely a vintage/regime effect, not disputed: the real billed "
-            "fixed charge (Monthly Service Fee before 2025-10-01, Base Services "
-            "Charge from then on -- both from bill_periods_electric.csv's "
-            "fixed_charge_total) minus a continuous-window model of BSC*days at "
-            "today's rate. SDG&E's fixed-charge structure genuinely changed "
-            "(CPUC Resolution E-5355), so this is a real "
-            "structural billing difference, cleanly isolated with no restart-scope "
-            "sensitivity (BSC*days is linear in day-count)."),
+        fixed_charge_vintage_note=fixed_charge_vintage_sentence(
+            fixed_charge_vintage_effect, len(per_period), n_flat_fee_periods),
         pcia_nbc_vintage_limitation=(
             "rates_history.py can source the UDC delivery tariff actually in force "
             "on any historical date in the bill corpus (bill_tou_detail.csv's "
@@ -1404,7 +1432,7 @@ def _build_notes(per_period, agg):
                "unresolved.")),
         unpriced_delivery_limitation=(
             "delivery/off_peak (both seasons) is unsourceable on "
-            f"{total_unpriced_days} calendar-day(s) across the 13-period corpus "
+            f"{total_unpriced_days} calendar-day(s) across the {len(per_period)}-period corpus "
             f"(totaling {total_unpriced_kwh:.1f} net kWh at current-vintage rates) "
             "because no statement in the whole bill corpus ever printed a positive "
             "off-peak delivery kWh line there -- this household net-exported during "
@@ -1459,7 +1487,8 @@ def build():
     agg = _aggregate(per_period, native_window_total,
                      bill_window_all_current_vintage_modeled_total,
                      continuous_components, cip_adder_usd, state_surcharge_tax_usd)
-    notes = _build_notes(per_period, agg)
+    notes = _build_notes(per_period, agg,
+                         n_flat_fee_periods=sum(1 for p in periods if p["flat_fee_billed"]))
 
     return dict(
         meta=dict(
@@ -1470,7 +1499,7 @@ def build():
                           str((NATIVE_WINDOW_END - dt.timedelta(days=1)).date())],
             n_periods=len(periods),
             data_sources=[
-                "data/bill_periods_electric.csv (13-period corpus, cross-checked "
+                f"data/bill_periods_electric.csv ({len(periods)}-period corpus, cross-checked "
                 "against data/electric_bill_summary.csv)",
                 "analysis/rates_history.py (historical UDC delivery tariff, "
                 "delivery_only)",

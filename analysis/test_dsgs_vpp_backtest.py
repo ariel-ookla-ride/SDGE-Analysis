@@ -14,7 +14,6 @@ checkout lacks them, matching test_nem3_grandfathering.py's SkipCase convention.
 Run from the repo root:  ./.venv/bin/python analysis/test_dsgs_vpp_backtest.py
 """
 import datetime as dt
-import glob
 import json
 import pathlib
 import sys
@@ -47,7 +46,10 @@ import battery_dispatch_policies as bp  # noqa: E402
 import dsgs_vpp_backtest as vb          # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-USAGE_GLOB = str(ROOT / "private" / "1-raw-data" / "Electric_15_Minute_*.csv")
+# The study's OWN dedicated export (issue #325): the earlier Green Button file that
+# covers vb.STUDY_START..vb.STUDY_END, staged in the documented sandbox under the
+# name the generator reads. Never the model-year usage.csv.
+STUDY_USAGE = ROOT / "private" / "verify" / vb.STUDY_USAGE_CSV
 HOUSEHOLD_YAML = ROOT / "private" / "household.yaml"
 
 CASES = []
@@ -65,16 +67,19 @@ class SkipCase(Exception):
 
 
 def _require_archive():
-    """Only for cases that need the REAL measured year (br.load() on the actual
-    data, or a byte-identical regeneration of the committed JSON built from it).
-    The module import above already succeeded unconditionally using the synthetic
-    household, so this gates DATA, not importability."""
-    files = sorted(glob.glob(USAGE_GLOB))
-    if not files or not HOUSEHOLD_YAML.is_file():
-        raise SkipCase(f"needs the private archive ({USAGE_GLOB}) and "
-                       f"{HOUSEHOLD_YAML}, neither of which this checkout has")
-    br.CSV = files[0]
-    return files[0]
+    """Only for cases that need the REAL measured study period (the study frame
+    from the dedicated export, or a byte-identical regeneration of the committed
+    JSON built from it). The module import above already succeeded unconditionally
+    using the synthetic household, so this gates DATA, not importability."""
+    if not STUDY_USAGE.is_file() or not HOUSEHOLD_YAML.is_file():
+        raise SkipCase(f"needs the study's dedicated export ({STUDY_USAGE}) and "
+                       f"{HOUSEHOLD_YAML}, which this checkout does not have")
+    return str(STUDY_USAGE)
+
+
+def _study_frame():
+    """The real study frame, through the generator's own loader."""
+    return vb.load_study_frame(_require_archive())
 
 
 def _require_calendar():
@@ -1054,7 +1059,7 @@ def case_prestaging_leaves_committed_reactive_figures_untouched():
     if not vb.RESULTS_JSON.exists():
         raise SkipCase(f"needs the committed {vb.RESULTS_JSON}")
     committed = json.loads(vb.RESULTS_JSON.read_text())
-    d = br.load()
+    d = _study_frame()
     cal = vb.load_calendar()
     fresh = vb.backtest(d, cal, charge_kw=vb.CHARGE_KW)
     for scenario in ("reserve_20pct", "reserve_0pct_sensitivity"):
@@ -1107,7 +1112,7 @@ def case_opportunity_cost_excludes_partial_month_dispatch_effect():
     still reports July's dispatch outcomes (AC2 compliance)."""
     _require_archive()
     _require_calendar()
-    d = br.load()
+    d = _study_frame()
     cal = vb.load_calendar()
     result = vb.backtest(d, cal)
     committed_opp_cost = result["revenue"]["reserve_20pct"]["opportunity_cost_usd"]
@@ -1197,29 +1202,116 @@ def case_bau_bill_matches_battery_dispatch_policies_committed_figure():
     scenario (13.5 kWh, the published policy): baseline_bill_current_rates minus
     that policy's own pw3 save, named by the artifact's published_policy key.
     Two independently-computed figures for the same thing silently drifting apart is
-    exactly the CLAUDE.md 3 failure mode this case exists to catch."""
+    exactly the CLAUDE.md 3 failure mode this case exists to catch.
+
+    SAME DATA ON BOTH SIDES (issue #325). That artifact is built on the MODEL year;
+    the study is a record of its own, earlier period, so the study's BAU bill and
+    that figure are two periods and comparing them proves nothing. The tie-out is
+    therefore run where both sides read one frame: backtest() on the model-year
+    frame (the calendar has no event inside it, which backtest() must carry) against
+    the committed figure. The study's own BAU bill is then checked on the study
+    frame against the published dispatch run directly, and against the committed
+    record."""
     _require_archive()
     _require_calendar()
     committed = ROOT / "data" / "battery_dispatch_policies.json"
     if not committed.exists():
         raise SkipCase(f"needs the committed {committed}")
+    model_usage = ROOT / "private" / "verify" / "usage.csv"
+    if not model_usage.is_file():
+        raise SkipCase(f"needs the model-year export ({model_usage})")
     ref = json.loads(committed.read_text())
     expected_bau_bill = (ref["baseline_bill_current_rates"]
                          - ref["pw3"][ref["published_policy"]]["save"])
-
-    d = br.load()
     cal = vb.load_calendar()
+
+    # (1) model-year frame: backtest()'s BAU against the committed artifact.
     # charge_kw=vb.CHARGE_KW (issue #40): main()'s production run passes this
     # explicitly (backtest()'s own default stays None/symmetric for general
     # reuse), so the committed battery_dispatch_policies.json this compares
     # against is ALSO computed at the real 5 kW charge cap -- both sides of
     # this cross-check must use the same figure or it would fail spuriously.
+    saved_csv = br.CSV
+    br.CSV = str(model_usage)
+    try:
+        model = br.load()
+    finally:
+        br.CSV = saved_csv
+    on_model = vb.backtest(model, cal, charge_kw=vb.CHARGE_KW)
+    assert on_model["events_in_window"]["count"] == 0, (
+        "the 2025 event season is expected to end before the model year starts; "
+        f"{on_model['events_in_window']['count']} event hours fall inside it, so "
+        "the study can be rerun on the model year and should be")
+    assert on_model["revenue"]["reserve_20pct"]["gross_usd"] == 0
+    assert abs(on_model["bau_battery_bill_usd"] - expected_bau_bill) < 1.0, (
+        on_model["bau_battery_bill_usd"], expected_bau_bill)
+
+    # (2) study frame: backtest()'s BAU against the published dispatch run directly
+    # on the same frame, and against the committed record of the study.
+    d = _study_frame()
     result = vb.backtest(d, cal, charge_kw=vb.CHARGE_KW)
-    assert abs(result["bau_battery_bill_usd"] - expected_bau_bill) < 1.0, (
-        result["bau_battery_bill_usd"], expected_bau_bill)
-    return (f"BAU battery bill ${result['bau_battery_bill_usd']:,.2f} agrees with "
-           f"battery_dispatch_policies.json's published pw3 figure "
-           f"(${expected_bau_bill:,.2f})")
+    imp, exp, _served, _thru = bp.run_batt(
+        d, d.Consumption.values.astype(float), d.Generation.values.astype(float),
+        vb.CAP, bp.PUBLISHED_POLICY, charge_kw=vb.CHARGE_KW)
+    direct = bp.billed(d, imp, exp)
+    assert abs(result["bau_battery_bill_usd"] - direct) < 0.005, (
+        result["bau_battery_bill_usd"], direct)
+    if vb.RESULTS_JSON.exists():
+        recorded = json.loads(vb.RESULTS_JSON.read_text())["bau_battery_bill_usd"]
+        assert result["bau_battery_bill_usd"] == recorded, (
+            result["bau_battery_bill_usd"], recorded)
+    return (f"on the model-year frame the BAU battery bill "
+            f"${on_model['bau_battery_bill_usd']:,.2f} agrees with "
+            f"battery_dispatch_policies.json's published pw3 figure "
+            f"(${expected_bau_bill:,.2f}), with 0 event hours inside it; on the study "
+            f"frame it is ${result['bau_battery_bill_usd']:,.2f}, equal to the "
+            "published dispatch run directly and to the committed record")
+
+
+@case
+def case_the_study_reads_its_own_period_and_its_own_export():
+    """Issue #325: the study's window is typed in the generator as its own period,
+    the 2025 event season does not reach the model window, and the generator fails
+    closed without its dedicated export instead of reading usage.csv."""
+    import model_window as MW
+    assert (vb.STUDY_END - vb.STUDY_START).days + 1 == 365
+    assert vb.STUDY_USAGE_CSV != br.CSV
+    _require_calendar()
+    cal = vb.load_calendar()
+    season_first, season_last = cal["date"].min(), cal["date"].max()
+    assert vb.STUDY_START <= season_last <= vb.STUDY_END, (
+        "the event season must reach into the study period")
+    assert season_last < MW.START, (
+        f"the event season now reaches the model window ({season_last} >= "
+        f"{MW.START}): rerun the study on the model year")
+    with tempfile.TemporaryDirectory() as td:
+        missing = pathlib.Path(td) / vb.STUDY_USAGE_CSV
+        try:
+            vb.load_study_frame(str(missing))
+        except SystemExit as e:
+            assert "dedicated input" in str(e) and "usage.csv" in str(e), str(e)
+        else:
+            raise AssertionError("a missing dedicated export did not stop the run")
+    # a loader call that names only part of a study window is refused
+    try:
+        br.load(csv="x.csv")
+    except SystemExit as e:
+        assert "together" in str(e)
+    else:
+        raise AssertionError("br.load accepted csv without start and end")
+    if vb.RESULTS_JSON.exists():
+        art = json.loads(vb.RESULTS_JSON.read_text())
+        assert art["measured_window"] == {"start": vb.STUDY_START.isoformat(),
+                                          "end": vb.STUDY_END.isoformat()}, art["measured_window"]
+        for leaf in (art["events_outside_window"]["season_2026_note"],
+                     art["partial_months_note"], art["partial_season_caveat"],
+                     art["second_program_year_event_list_2024"]["replayable_note"]):
+            low = leaf.lower()
+            assert "measured window" not in low and "measured-window" not in low \
+                and "model window" not in low, leaf[:120]
+    return (f"study period {vb.STUDY_START}..{vb.STUDY_END} (365 days) is typed in the "
+            f"generator; the event season {season_first}..{season_last} ends before the "
+            f"model window starts ({MW.START}); a missing {vb.STUDY_USAGE_CSV} stops the run")
 
 
 @case
@@ -1234,7 +1326,7 @@ def case_battery_config_charge_kw_reflects_the_effective_input_not_a_fixed_const
     discharge, BATT_KW) or a sensitivity value different from the nameplate 5 kW."""
     _require_archive()
     _require_calendar()
-    d = br.load()
+    d = _study_frame()
     cal = vb.load_calendar()
 
     default_result = vb.backtest(d, cal, charge_kw=None)
@@ -1319,7 +1411,7 @@ def case_per_aggregation_sensitivity_reports_a_real_range_not_the_union():
         # or empirically confirming it holds -- CLAUDE.md section 0.
 
     # cross-check via a fresh direct call (not just re-reading the committed JSON)
-    d = br.load()
+    d = _study_frame()
     fresh = vb.per_aggregation_sensitivity(d)
     assert fresh["n_aggregations"] == pas["n_aggregations"]
     assert abs(fresh["net_usd_min"] - pas["net_usd_min"]) < 0.01

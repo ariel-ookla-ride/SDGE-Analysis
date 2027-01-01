@@ -125,7 +125,38 @@ def case_each_interval_source_location_requires_exactly_one_file():
     return 'each source location needs exactly one export before any source read'
 
 
-CASES = [case_each_interval_source_location_requires_exactly_one_file, case_bill_corpus_table_requires_every_statement_period, case_overlap_dst_and_decimal_quantities, case_incomplete_periods_unbilled_days_and_bad_rows,
+def case_only_a_full_all_zero_final_day_is_dropped_before_exports_are_compared():
+    """The placeholder rule this script shares with tou_audit.py and
+    service_headroom.py (interval_export.py). Hand-built exports of two or
+    three days: a final day of 96 zero rows in all three channels is dropped
+    and named; an all-zero day in the MIDDLE is kept; a final day with one
+    real row is kept; a final day cut to 40 zero rows is kept."""
+    d1, d2, d3 = dt.date(2026, 4, 1), dt.date(2026, 4, 2), dt.date(2026, 4, 3)
+    zero = dict(value='0.0000', generation='0.0000')
+
+    def parsed(*chunks):
+        head, body = None, []
+        for raw in chunks:
+            lines = raw.decode().splitlines()
+            head, body = lines[0], body + lines[1:]
+        return N.parse_export(('\r\n'.join([head] + body) + '\r\n').encode())
+
+    kept, day = N.drop_trailing_placeholder(parsed(export(d1), export(d2), export(d3, **zero)))
+    assert day == d3 and {k[0] for k in kept} == {d1, d2}, day
+    whole = parsed(export(d1), export(d2, **zero), export(d3))
+    kept, day = N.drop_trailing_placeholder(whole)
+    assert day is None and kept == whole, 'an all-zero day in the middle was dropped'
+    one_real = export(d3, **zero).decode().splitlines()
+    one_real[10] = one_real[10].replace('0.0000,0.0000,0.0000', '0.2500,0.0000,0.2500')
+    mixed = parsed(export(d1), ('\r\n'.join(one_real) + '\r\n').encode())
+    assert N.drop_trailing_placeholder(mixed)[1] is None, 'a final day with a real row was dropped'
+    short = export(d3, **zero).decode().splitlines()[:41]
+    cut = parsed(export(d1), ('\r\n'.join(short) + '\r\n').encode())
+    assert N.drop_trailing_placeholder(cut)[1] is None, 'a truncated final day was dropped'
+    return 'only a full all-zero final day is dropped; a mid-export zero day, a real row and a short day are kept'
+
+
+CASES = [case_each_interval_source_location_requires_exactly_one_file, case_only_a_full_all_zero_final_day_is_dropped_before_exports_are_compared, case_bill_corpus_table_requires_every_statement_period, case_overlap_dst_and_decimal_quantities, case_incomplete_periods_unbilled_days_and_bad_rows,
          case_printed_nbc_and_segmented_wildfire_agree, case_atomic_output_and_source_privacy]
 
 def main():

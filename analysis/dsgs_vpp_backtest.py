@@ -7,6 +7,16 @@ round-trip -- battery_dispatch_policies.py's constants, imported not re-declared
 have earned had this household owned one and enrolled it in DSGS Option 3, replayed
 against the REAL 2025 DSGS event calendar and this household's REAL measured load/solar.
 
+THE STUDY'S OWN PERIOD (issue #325). This backtest is a record of ITS OWN period and is
+not rerun when the report's model year moves. It replays the 2025 event season, and the
+season ends before the current model window starts; no later season's event data is
+published. STUDY_START..STUDY_END below (the 365 days the study was computed on) are
+typed here as the study's own window, not taken from analysis/model_window.py, and the
+meter record it replays is its own dedicated input, STUDY_USAGE_CSV: the earlier
+Green Button export that covers those days, staged beside this script under its own
+name. Nothing here reads the model-window frame. Wherever this docstring or the artifact
+says "the study period", "in-window" or "pre-window", the window is this one.
+
 This REPLACES the §6 estimate (~$150-350/season, "estimated - program terms cited",
 extrapolated from Tesla/Olivine program terms with no event data) with a measured
 backtest. §6's own replacement prose is a later phase (see CLAUDE.md's scope note for
@@ -133,7 +143,7 @@ analysis/test_dsgs_vpp_backtest.py: with an empty event set, its imp/exp output 
 run_batt's interval by interval to 1e-9 kWh -- not to the bit, because the published
 policy meters a discharge out of a lot ledger and so sums the same energy in a different
 order), and additionally, ONLY during a real 2025 DSGS event hour
-that falls inside this household's measured window, forces the battery to discharge (and
+that falls inside the study period, forces the battery to discharge (and
 export any surplus beyond what the household's own load needs at that moment) up to its
 remaining headroom above BACKUP_RESERVE_FRAC * capacity and the 11.5 kW power cap -- the
 behavior a revenue-maximizing VPP aggregator actually commands, not just
@@ -147,30 +157,31 @@ this is the SOC-constrained MISS the issue asks for.
 REVENUE, NET. GROSS = the empirical $/kW-month rate x this household's monthly
 LMP-weighted demonstrated capacity (Test Capacity hours only, per the Data Dictionary's
 rule that Test Non-Capacity hours do not count toward demonstrated capacity), summed
-over the participation months that fall inside the measured window. Demonstrated
+over the participation months that fall inside the study period. Demonstrated
 capacity nets a PRESCRIPTIVE BASELINE derived the same empirical way: the median ratio
 of "DSGS Prescriptive Baseline (MW)" to "Total Nominal Battery Power (MW)" across the
 same UDC2/Residential/Stationary/2-hr aggregations (~10.8%), applied to this household's
 11.5 kW nameplate. OPPORTUNITY COST = rates.bill_nem (via battery_dispatch_policies.billed,
-imported not reimplemented) re-billed for the full measured window, WITH vs WITHOUT the
+imported not reimplemented) re-billed for the full study period, WITH vs WITHOUT the
 VPP event dispatch modification -- the same "re-bill the modified year" technique this
 repo's other battery/behavior scenarios use, not a lump-sum average-rate credit (CLAUDE.md
 1b). NET = GROSS - opportunity cost.
 
-EVENTS OUTSIDE THE WINDOW. This household's measured window (from behavior_rebuild.load(),
-read at run time, not hardcoded) starts AFTER 2025-05-01, so every May-June 2025 event and
-part of July is outside it; those hours are counted and reported, with NO revenue
-attributed to them. The entire 2026 DSGS season (May-Oct 2026, which DOES overlap the
-window's tail end) has NO published CEC event data yet (2025's data was not filed until
+EVENTS OUTSIDE THE STUDY PERIOD. The study period (STUDY_START..STUDY_END, checked
+against the frame the dedicated export yields) starts AFTER 2025-05-01, so every May-June
+2025 event and part of July is outside it; those hours are counted and reported, with NO
+revenue attributed to them. The entire 2026 DSGS season (May-Oct 2026, which DOES overlap
+the study period's tail end) has NO published CEC event data yet (2025's data was not filed until
 March 2026; 2026 season data will not be filed until roughly 2027) -- a genuine
 data-availability gap, reported separately from the "outside the window" case, with NO
 revenue attributed to it either.
 
 PARTIAL SEASON, STATED PLAINLY (not just implied by the exclusion above). The 2025 DSGS
-season runs May-October; this backtest's revenue figures cover ONLY 2025-07-24 through
-2025-10-31 (the household's measured window), a genuine subset of one season, not a
-complete season and not a full year. The excluded 2025-05-01..07-23 portion (22 union
-event hours) is unreplayable -- no measured load exists for it in ANY year -- so a
+season runs May-October; this backtest's revenue figures cover ONLY STUDY_START through
+the season's last event day (the part of the season inside the study period), a genuine
+subset of one season, not a complete season and not a full year. The season's events
+before STUDY_START (counted in events_outside_window.pre_window_count) are unreplayable --
+the dedicated export holds no measured load the study replays for them -- so a
 full-season or annualized figure is NOT DETERMINED, not extrapolated from this partial
 figure. A complete season would very likely earn MORE than the partial figure reported
 here (it strictly adds event hours, not removes them), but by how much is not computable
@@ -240,11 +251,12 @@ unambiguously legible dates (2024-07-10, 2024-09-04, 2024-09-05; see
 SECOND_PROGRAM_YEAR_EVENT_LIST_2024 below). No 2024 per-event payment rate was found in this
 public summary (it states the rate "varies by month" without publishing the figures) --
 disclosed as NOT DETERMINED for 2024 specifically, not guessed from the 2025 rate. Every
-2024 event predates this household's measured window regardless, so none of this feeds the
+2024 event predates the study period regardless, so none of this feeds the
 backtest; it satisfies the event-list requirement without affecting any computed figure.
 
-Run from private/verify (usage.csv, household.yaml, rates.py, behavior_rebuild.py,
-battery_dispatch_policies.py all beside this file, per the documented sandbox):
+Run from private/verify (the dedicated export staged as usage.dsgs-study.csv, plus
+household.yaml, rates.py, behavior_rebuild.py and battery_dispatch_policies.py beside
+this file, per the documented sandbox). usage.csv, the model-year export, is NOT read:
   ../../.venv/bin/python dsgs_vpp_backtest.py --build-calendar   # only if the raw
                                                                   # xlsx is present;
                                                                   # rebuilds the
@@ -291,6 +303,19 @@ DATA = ROOT / "data"
 RAW_XLSX = ROOT / "private" / "1-raw-data" / "dsgs_events" / "dsgs_2025_performance.xlsx"
 CALENDAR_CSV = DATA / "dsgs_event_calendar_2025.csv"    # committed, PUBLIC (CEC policy data)
 RESULTS_JSON = DATA / "dsgs_vpp_backtest.json"          # committed results artifact
+
+# THE STUDY'S OWN WINDOW (issue #325): the first and the last local calendar day,
+# both inclusive, of the 365 days this backtest was computed on. A record of the
+# study's own period, NOT the report's model window (analysis/model_window.py): the
+# 2025 event season ends before the current model window starts, and no later
+# season's event data is published, so the study is not rerun when the model year
+# moves. Change these only to redo the study on another meter record.
+STUDY_START = dt.date(2025, 7, 24)
+STUDY_END = dt.date(2026, 7, 23)
+# The study's own dedicated input: the Green Button 15-minute export that covers
+# STUDY_START..STUDY_END, staged in the working directory under this name. It is
+# never usage.csv, which holds the model year.
+STUDY_USAGE_CSV = "usage.dsgs-study.csv"
 
 CAP = 13.5                 # Powerwall 3 usable kWh -- battery_dispatch_policies.py's constant
 BATT_KW = 11.5             # nameplate DISCHARGE power (same source)
@@ -349,7 +374,7 @@ SECOND_PROGRAM_YEAR_EVENT_LIST_2024 = {
         "backtest's primary rate source)."),
     "replayable": False,
     "replayable_note": (
-        "Entirely outside this household's measured window (starts 2025-07-24) -- not "
+        f"Entirely outside this study's own period (starts {STUDY_START.isoformat()}) -- not "
         "replayable against measured load regardless of rate availability. Zero revenue "
         "attributed, consistent with events_outside_window's 2025 pre-window handling."),
 }
@@ -778,7 +803,7 @@ def run_batt_vpp(d, imp0, gen0, cap, event_set, reserve_frac, charge_kw=None, pr
     series therefore agree to float summation error rather than to the bit.
 
     For an interval inside event_set (a real 2025 DSGS event hour that
-    falls inside the household's measured window), the battery ADDITIONALLY discharges
+    falls inside the study period), the battery ADDITIONALLY discharges
     (exporting any surplus beyond what the household's own load needs right then) up to
     its remaining headroom this interval (PWRQ minus whatever the ordinary arbitrage
     step already discharged) and its remaining energy above reserve_frac * cap -- the
@@ -965,7 +990,7 @@ def backtest(d, cal, reserve_frac=BACKUP_RESERVE_FRAC, charge_kw=None):
     # ---- which months are PARTIALLY observed (issue #10) ----
     # DSGS's own "Monthly DC" is an LMP-weighted average over ALL of that aggregation's
     # event hours in the month (see the CEC's own definition, module docstring). If this
-    # household's measured window starts mid-month, some of that month's real event hours
+    # study period starts mid-month, some of that month's real event hours
     # fall BEFORE the window and cannot be replayed (no measured load exists for them) --
     # pricing the remaining, INCOMPLETE subset at the month's full published $/kW rate
     # would misrepresent a partial-month settlement as a complete one. Computed here,
@@ -1230,15 +1255,15 @@ def backtest(d, cal, reserve_frac=BACKUP_RESERVE_FRAC, charge_kw=None):
             "pre_window_dates": sorted(outwin[outwin["date"] < window_start]["date"]
                                         .astype(str).unique().tolist()),
             "season_2026_note": (
-                "The 2026 DSGS season (May-Oct 2026) overlaps the tail of the "
-                "measured window (through 2026-07-23), but the CEC has not yet "
+                "The 2026 DSGS season (May-Oct 2026) overlaps the tail of this "
+                f"study's own period (through {window_end.isoformat()}), but the CEC has not yet "
                 "published 2026 performance data (2025's data was not filed until "
                 "March 2026) -- a data-availability gap, not an extrapolatable one. "
                 "0 events counted, 0 revenue attributed."),
         },
         "partial_months_note": (
             f"Month(s) {partial_months} have event hours on BOTH sides of the "
-            "measured-window boundary: DSGS's own "
+            "study-period boundary: DSGS's own "
             "Monthly DC is an LMP-weighted average over ALL of a month's event hours, "
             "and this household's pre-window hours in that same month cannot be "
             "replayed (no measured load exists for them). Pricing only the in-window "
@@ -1257,14 +1282,14 @@ def backtest(d, cal, reserve_frac=BACKUP_RESERVE_FRAC, charge_kw=None):
             "event-forced dispatch (every in-window event replayed), while gross/net revenue reflect the "
             "PRICED-months-only dispatch (for consistency)."
             if partial_months else
-            "No month has event hours on both sides of the measured-window boundary "
+            "No month has event hours on both sides of the study-period boundary "
             "this run -- every priced month's Monthly DC is computed from its "
             "complete in-window event set."),
         "partial_season_caveat": (
             f"This backtest's revenue/kWh/miss-rate figures cover ONLY "
             f"{window_start.isoformat()} through "
             f"{(inwin['date'].max().isoformat() if len(inwin) else window_start.isoformat())} "
-            "-- the portion of the household's measured window that overlaps the 2025 "
+            "-- the portion of this study's own period that overlaps the 2025 "
             "DSGS season (which runs May-October), NOT the whole season. "
             f"{len(outwin[outwin['date'] < window_start])} union event hours before "
             f"{window_start.isoformat()} are excluded (unreplayable -- no measured load "
@@ -1552,9 +1577,27 @@ def _stamp_preserved(preserved):
     return out
 
 
+def load_study_frame(csv=None):
+    """The study's own meter frame: the dedicated export, sliced to
+    STUDY_START..STUDY_END by behavior_rebuild.load (same parsing, same TOU
+    assignment and the same fail-closed day-coverage check as the model-window
+    loader, run against the study's dates). Fails closed when the dedicated
+    export is not staged: falling back to usage.csv would replay the 2025
+    events against a year that does not contain them."""
+    path = pathlib.Path(STUDY_USAGE_CSV if csv is None else csv)
+    if not path.exists():
+        raise SystemExit(
+            f"{path} is missing. This study is a record of its own period "
+            f"({STUDY_START.isoformat()}..{STUDY_END.isoformat()}) and reads its "
+            "own dedicated input: stage the Green Button 15-minute export that "
+            "covers those days in the working directory under that name. "
+            "usage.csv (the model year) is deliberately not used.")
+    return br.load(csv=str(path), start=STUDY_START, end=STUDY_END)
+
+
 def main():
     cal = load_calendar()
-    d = br.load()
+    d = load_study_frame()
     result = backtest(d, cal, charge_kw=CHARGE_KW)
     result["per_aggregation_sensitivity"] = per_aggregation_sensitivity_or_preserved(d)
 

@@ -211,12 +211,9 @@ def _steady_state_run(d, imp0, gen0, cap, power, policy=None, charge_kw=None):
     a one-time year-1 boundary condition, not a steady annual cycle. On the
     real data this house's published dispatch always saturates against a hard
     boundary (0 or cap) within the year, so the STARTING soc0 has no lasting
-    effect once it does -- but until it converges, larger capacities carry a
-    larger absolute amount of un-costed "free" starting charge (current-
-    behavior, which ends the year near-empty) or un-recovered "stranded"
-    ending charge (post-behavior, which can end the year over 90% full),
-    contaminating the reported annual savings, marginals, and knee with an
-    arbitrary boundary effect that grows with capacity. Fixed here by iterating
+    effect once it does. A single pass can spend unpriced starting charge
+    or leave energy unused at year end. The direction depends on capacity
+    and the load profile. Remove this boundary effect by iterating
     run_batt, feeding each pass's
     ending SOC forward as the next pass's starting SOC, until they converge to
     within STEADY_STATE_TOL_KWH -- a steady annual charge/discharge cycle.

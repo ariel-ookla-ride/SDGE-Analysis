@@ -70,11 +70,14 @@ def _require_archive():
 # no private archive needed for these.
 # ---------------------------------------------------------------------------
 def _synthetic_gas_and_weather(tmp_path, floor=0.4, slope=0.15, days=365,
-                               start=dt.date(2025, 1, 1)):
+                               start=None):
     """A year of gas.csv + weather_daily_tmean.csv whose HDD regression and
     summer-baseline floor are hand-computable: constant floor plus a slope
     times a triangular seasonal HDD wave, so both isolation methods can be
     checked against a known answer, not just against each other."""
+    # The loader keeps the model window's own gas reads (hpc.GAS_READ_FIRST
+    # through hpc.GAS_READ_LAST), so the default fixture year starts there.
+    start = hpc.GAS_READ_FIRST if start is None else start
     dates = [start + dt.timedelta(days=i) for i in range(days)]
     rows_gas = ["Name,Test\nAddress,Test\nAccount Number,0\nDisclaimer,x\n"
                "Title,x\nResource,Gas\nMeter Number,1\nInterval UOM,Day\n"
@@ -177,6 +180,97 @@ class _GasFixture:
         self._td.cleanup()
         return False
 
+
+
+@case
+def case_gas_window_reads_are_the_ones_stamped_the_morning_after_each_window_day():
+    """Issue #325. The gas export stamps each daily read the morning it is
+    taken, so the model window's reads are stamped the day after its first day
+    through the day after its last. One place holds the two dates
+    (analysis/model_window.py), and heat_pump_conversion.py and
+    extended_findings.py both use them.
+
+    Boundary days, on a hand-built export: reads stamped START (1 therm),
+    START+1 (2), END (4), END+1 (8) and END+2 (16). The window's reads are
+    START+1, END and END+1: 2 + 4 + 8 = 14 therms over 3 rows; the read stamped
+    START belongs to the day before the window and the read stamped END+2 to
+    the day after it."""
+    import model_window as MW
+    one = dt.timedelta(days=1)
+    assert (hpc.GAS_READ_FIRST, hpc.GAS_READ_LAST) == (MW.START + one, MW.END + one)
+    assert (MW.GAS_READ_FIRST, MW.GAS_READ_LAST) == (MW.START + one, MW.END + one)
+    assert (MW.GAS_READ_LAST - MW.GAS_READ_FIRST).days + 1 == MW.DAYS
+    stamps = [(MW.START, 1.0), (MW.START + one, 2.0), (MW.END, 4.0),
+              (MW.END + one, 8.0), (MW.END + 2 * one, 16.0)]
+    with tempfile.TemporaryDirectory() as td:
+        path = pathlib.Path(td) / "gas.csv"
+        path.write_text("\n".join(["synthetic fixture"] * 13
+                                  + ["Meter Number,Date,Start Time,Duration,Consumption"]
+                                  + [f"SYNTH,{d.month}/{d.day}/{d.year},7:59 AM,1,{v}"
+                                     for d, v in stamps]) + "\n")
+        real = hpc.GAS_CSV
+        hpc.GAS_CSV = str(path)
+        try:
+            got = hpc.load_gas_daily()
+            before = hpc.load_gas_daily(MW.START, MW.START)
+            try:
+                hpc.load_gas_daily(MW.END + 3 * one, MW.END + 9 * one)
+            except SystemExit as e:
+                refused = str(e)
+            else:
+                raise AssertionError("a range with no read did not stop the loader")
+        finally:
+            hpc.GAS_CSV = real
+    assert list(got.index) == [MW.START + one, MW.END, MW.END + one], list(got.index)
+    assert float(got.sum()) == 14.0, float(got.sum())
+    assert list(before.index) == [MW.START] and float(before.sum()) == 1.0
+    assert "holds no daily read stamped" in refused, refused
+    for name in ("heat_pump_conversion.py", "extended_findings.py"):
+        src = (ROOT / "analysis" / name).read_text()
+        assert "MW.GAS_READ_FIRST" in src and "MW.GAS_READ_LAST" in src, name
+        assert "MW.START + dt.timedelta(days=1)" not in src, (
+            f"{name} derives the gas read range on its own again")
+    return ("the window's gas reads are stamped START+1 through END+1: 14 of the fixture's "
+            "31 therms, 3 of its 5 rows; both gas readers take the range from model_window")
+
+
+@case
+def case_gas_read_stamping_is_confirmed_by_the_billed_therms():
+    """The evidence for the stamping convention, on the real export. For each
+    statement of the fixed gas audit, the daily reads are summed three ways:
+    stamped the period's own days, stamped one day later (the convention in
+    use) and stamped one day earlier. Statements bill whole therms, so a
+    correct alignment leaves every statement within half a therm of its billed
+    figure. The convention in use must do that on every statement, and each
+    other alignment must miss on at least one and leave a larger total
+    absolute difference. Only counts and differences are reported."""
+    _require_archive()
+    import csv as _csv
+    import parse_bills as pb
+    gas = pd.read_csv(REAL_GAS_CSV, skiprows=13)
+    gas.columns = [c.strip().lower() for c in gas.columns]
+    reads = dict(zip(pd.to_datetime(gas["date"]).dt.date, pd.to_numeric(gas["consumption"])))
+    audit = set(pb.SUMMARY_STATEMENTS_GAS)
+    with (ROOT / "data" / "bill_periods_gas.csv").open(newline="") as fh:
+        rows = [r for r in _csv.DictReader(fh) if r["statement_date"] in audit]
+    assert len(rows) == 12, len(rows)
+    diffs = {-1: [], 0: [], 1: []}
+    for r in rows:
+        first, last = (dt.datetime.strptime(x.strip(), "%b %d, %Y").date()
+                       for x in r["period"].split(" - "))
+        for shift in diffs:
+            days = [first + dt.timedelta(days=i + shift) for i in range((last - first).days + 1)]
+            assert all(day in reads for day in days), (r["statement_date"], shift)
+            diffs[shift].append(sum(reads[day] for day in days) - float(r["therms"]))
+    worst = {k: max(abs(x) for x in v) for k, v in diffs.items()}
+    total = {k: sum(abs(x) for x in v) for k, v in diffs.items()}
+    assert worst[1] <= 0.5, (worst, "the convention in use misses a statement by over half a therm")
+    for other in (-1, 0):
+        assert worst[other] > 0.5 and total[other] > total[1], (other, worst, total)
+    return (f"reads stamped one day later reproduce all 12 billed statements within "
+            f"{worst[1]:.2f} therm (total |difference| {total[1]:.2f}); the period's own "
+            f"stamps miss by up to {worst[0]:.2f} ({total[0]:.2f}) and one day earlier by up "
+            f"to {worst[-1]:.2f} ({total[-1]:.2f})")
 
 @case
 def case_summer_baseline_recovers_the_known_floor():
@@ -1824,13 +1918,49 @@ def case_real_archive_schedule_cases_and_allocation_are_published():
     rows = d["gas_savings_by_period"]
     for r in rows:
         assert r["heating_therms_attributed"] + r["floor_therms_reserved"] <= r["therms"] + 0.011, r
+    # Every statement's floor and heating, re-derived from the artifact's own
+    # inputs and the gas bill CSV (data/bill_periods_gas.csv, which the
+    # allocation is not read back from): the floor reserved is the
+    # regression's daily floor times the period's printed days, at most the
+    # billed therms; where heating was clipped, the heating that fits is
+    # exactly the billed therms the floor leaves.
+    import csv as _csv
+    import datetime as _dt
+    floor_per_day = d["isolation"]["floor_therms_per_day"]
+    with (pathlib.Path(hpc.DATA) / "bill_periods_gas.csv").open(newline="") as fh:
+        bills = {r["statement_date"]: r for r in _csv.DictReader(fh)}
+    clipped = []
+    for r in rows:
+        bill = bills[r["statement_date"]]
+        assert r["therms"] == float(bill["therms"]), (r, bill["therms"])
+        first, last = (_dt.datetime.strptime(x.strip(), "%b %d, %Y").date()
+                       for x in bill["period"].split(" - "))
+        days = (last - first).days + 1
+        want_floor = round(min(r["therms"], floor_per_day * days), 2)
+        assert abs(r["floor_therms_reserved"] - want_floor) <= 0.011, (r, days, want_floor)
+        if r["heating_therms_clipped_to_billed"] > 0:
+            assert abs(r["heating_therms_attributed"]
+                       - (r["therms"] - r["floor_therms_reserved"])) <= 0.011, r
+            clipped.append(r["statement_date"])
+    assert clipped, "no statement clips its heating: the clipping rule is not exercised"
+    # hand check of one clipped statement the bill CSV prints: 15.0 therms over
+    # Apr 29 - May 28, 2026, 30 days
     june = next(r for r in rows if r["statement_date"] == "2026-06-01")
-    assert june["therms"] == 15.0 and june["floor_therms_reserved"] == 11.28, june
-    assert june["heating_therms_attributed"] == 3.72 and june["heating_therms_clipped_to_billed"] == 2.12
+    assert june["therms"] == 15.0
+    assert june["floor_therms_reserved"] == round(floor_per_day * 30, 2), june
+    assert june["heating_therms_attributed"] == round(15.0 - round(floor_per_day * 30, 2), 2), june
     alloc = d["therm_allocation"]
     assert alloc["heating_therms_allocated_yr"] == d["reconciled_heating_therms_yr"]
     assert alloc["heating_therms_clipped_to_billed_yr"] == round(
         sum(r["heating_therms_clipped_to_billed"] for r in rows), 2)
+    assert sorted(x["statement_date"] for x in alloc["statements_with_clipped_heating"]) \
+        == sorted(clipped), (alloc["statements_with_clipped_heating"], clipped)
+    for x in alloc["statements_with_clipped_heating"]:
+        r = next(r for r in rows if r["statement_date"] == x["statement_date"])
+        assert (x["billed_therms"], x["floor_therms_reserved"], x["heating_therms_allocated"],
+                x["heating_therms_clipped_to_billed"]) == (
+            r["therms"], r["floor_therms_reserved"], r["heating_therms_attributed"],
+            r["heating_therms_clipped_to_billed"]), (x, r)
     return (f"nine schedule cases reproduce by hand; the shortest marginal payback is "
             f"{best} yr; no statement holds more floor plus heating than it billed")
 
@@ -2267,14 +2397,19 @@ def case_real_archive_matched_basis_sits_beside_the_published_result():
 @case
 def case_real_archive_baseline_bill_matches_the_canonical_figure():
     """The real household's baseline electric bill, computed inside this
-    script via BR.load() + R.bill_nem(), must match the SAME $4,901.38
-    fixed-window model baseline as rates.bill_nem. This is a regression
+    script via BR.load() + R.bill_nem(), must match the SAME fixed-window
+    model baseline that behavior_rebuild.py publishes in
+    data/behavior_rebuild.json (baseline.model_bill), read here, not typed. This is a regression
     check on the model result, not an independent utility-bill reconciliation."""
     _require_archive()
     out = hpc.build()
     assert out["applicable"], out
-    assert abs(out["baseline_electric_bill_usd"] - 4901.38) < 0.01, out["baseline_electric_bill_usd"]
-    return f"real baseline bill {out['baseline_electric_bill_usd']} matches the canonical $4,901.38"
+    canonical = json.loads((ROOT / "data" / "behavior_rebuild.json").read_text())[
+        "baseline"]["model_bill"]
+    assert abs(out["baseline_electric_bill_usd"] - canonical) < 0.01, (
+        out["baseline_electric_bill_usd"], canonical)
+    return (f"real baseline bill {out['baseline_electric_bill_usd']} matches the "
+            f"canonical model baseline {canonical} in data/behavior_rebuild.json")
 
 
 @case

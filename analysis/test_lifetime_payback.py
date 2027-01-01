@@ -27,6 +27,7 @@ against the audit that confirms it.
 SkipCase matches test_parse_bills.py's typed-exception convention (issue #44
 AC4); there is no skip path in this file since the fixture is fully synthetic.
 """
+import csv
 import datetime as dt
 import json
 import pathlib
@@ -45,8 +46,14 @@ class SkipCase(Exception):
     pass
 
 
-WINDOW_END = dt.date(2026, 7, 24)
-WINDOW_START = WINDOW_END - dt.timedelta(days=365)
+# The fixture's window is the model window (analysis/model_window.py), which
+# the script under test also reads: nothing here types a window date.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import model_window as MW  # noqa: E402
+
+WINDOW_END = MW.END_EXCLUSIVE            # exclusive, as the loaders slice
+WINDOW_START = MW.START
+assert (WINDOW_END - WINDOW_START).days == 365, (WINDOW_START, WINDOW_END)
 
 C_SOP = 1.0   # kWh per 15-min slot, hours [0, 6)  -- always "sop", both structures
 C_ON = 1.0    # kWh per 15-min slot, hours [16, 21) -- always "on", both structures
@@ -118,17 +125,29 @@ household:
 """
 
 
-# The script's production table holds 9,893 kWh for 2026-01-01 .. 2026-07-23.
-# Days in that span, counted by month: 31 + 28 + 31 + 30 + 31 + 30 + 23 = 204,
-# of which 31 + 28 = 59 fall before 2026-03-01 and 145 on or after it.
+# The fixture's production to date for the window's last calendar year: an
+# invented 9,893 kWh spread evenly over January 1 through the window's last
+# day. The script derives that year's table entry from this daily series, so
+# the entry must come back as these 9,893 kWh. The day counts are calendar
+# arithmetic on the window's last day and on the script's TOU change date,
+# independent of the script: for a window ending 2026-11-25 they are
+# 31+28+31+30+31+30+31+31+30+31+25 = 329 days, 31+28 = 59 before 2026-03-01.
 PROD_2026_KWH = 9893
-DAYS_2026, DAYS_2026_BEFORE_CHANGE = 204, 59
+CUR_YEAR = MW.END.year
+TOU_CHANGE = dt.date(2026, 3, 1)         # lifetime_payback.TOU_CHANGE_DATE
+assert dt.date(CUR_YEAR, 1, 1) < TOU_CHANGE <= MW.END, (
+    "the fixture needs the TOU change date inside the window's last calendar year")
+DAYS_2026 = (MW.END - dt.date(CUR_YEAR, 1, 1)).days + 1
+DAYS_2026_BEFORE_CHANGE = (TOU_CHANGE - dt.date(CUR_YEAR, 1, 1)).days
+if MW.END == dt.date(2026, 11, 25):
+    assert (DAYS_2026, DAYS_2026_BEFORE_CHANGE) == (329, 59)
 
 
 def _write_daily_production(path, drop=None):
-    """Flat synthetic daily production over the fixture window: every 2026 day
-    carries 9893/204 kWh, so the 2026 days sum to the script's table entry. The
-    2025 days cover only the back half of that year, as a rolling export does."""
+    """Flat synthetic daily production over the fixture window: every day
+    carries 9893/DAYS_2026 kWh, so the days of the window's last calendar year
+    sum to 9,893 kWh, the entry the script must derive for that year. The
+    earlier year's days cover only its tail, as a rolling export does."""
     rows, d = ["date,generated_kwh"], WINDOW_START
     while d < WINDOW_END:
         if d != drop:
@@ -154,13 +173,18 @@ def _stage(tmp, household=SYNTH_HOUSEHOLD):
     (tmp / "analysis").mkdir()
     (tmp / "data").mkdir()
     (tmp / "private").mkdir()
-    for name in ("lifetime_payback.py", "rates.py", "household.py"):
+    for name in ("lifetime_payback.py", "rates.py", "household.py",
+                 "model_window.py"):
         shutil.copy(ANALYSIS / name, tmp / name)
         shutil.copy(ANALYSIS / name, tmp / "analysis" / name)
     (tmp / "private" / "household.yaml").write_text(household)
     (tmp / "data" / "tou_audit_summary.json").write_text(json.dumps(SYNTH_AUDIT))
     (tmp / "data" / "cleaning_study_daily.csv").write_text(
         "date,generated_kwh\n20240701,40.0\n20240702,40.0\n")
+    # the committed yearly production record (public): the complete years of
+    # the value table come from it
+    shutil.copy(ANALYSIS.parent / "data" / "pvoutput_yearly_2020-2025.csv",
+                tmp / "data" / "pvoutput_yearly_2020-2025.csv")
 
 
 def _probe(code):
@@ -191,20 +215,25 @@ def _run_script(tmp, shape, household=SYNTH_HOUSEHOLD):
 # The eight tariff holidays inside the fixture window, written out by hand from
 # research/rates-reference.md (not read from rates.holidays, which is the code
 # under test here). 2026-07-04 is a Saturday: a weekend day either way.
-HOLIDAYS_IN_WINDOW = {dt.date(2025, 9, 1), dt.date(2025, 11, 11), dt.date(2025, 11, 27),
-                      dt.date(2025, 12, 25), dt.date(2026, 1, 1), dt.date(2026, 2, 16),
-                      dt.date(2026, 5, 25), dt.date(2026, 7, 4)}
-# Day counts for 2025-07-24 .. 2026-07-23, counted month by month on a calendar
-# (Saturdays + Sundays per month, then weekday holidays added):
-#   summer (Jun-Oct): 153 days. Weekend days: Jul 24-31 2025: 2, Aug: 10, Sep: 8,
-#     Oct: 8, Jun 2026: 8, Jul 1-23 2026: 6 = 42, plus Labor Day (Monday) = 43;
-#     2026-07-04 is already a Saturday. Weekdays: 153 - 43 = 110.
-#   winter (Nov-May): 212 days. Weekend days: Nov: 10, Dec: 8, Jan: 9, Feb: 8,
-#     Mar: 9, Apr: 8, May: 10 = 62, plus Veterans Day, Thanksgiving, Christmas,
-#     New Year's, Presidents' Day and Memorial Day (all weekdays) = 68.
-#     Weekdays: 212 - 68 = 144.
-#   March + April 2026 weekdays: (31 - 9) + (30 - 8) = 44 of the 144.
-HAND_DAYS = {"S_weekday": 110, "S_offpeak": 43, "W_weekday": 144, "W_offpeak": 68,
+HOLIDAYS_IN_WINDOW = {dt.date(2025, 11, 27), dt.date(2025, 12, 25), dt.date(2026, 1, 1),
+                      dt.date(2026, 2, 16), dt.date(2026, 5, 25), dt.date(2026, 7, 4),
+                      dt.date(2026, 9, 7), dt.date(2026, 11, 11)}
+# Day counts for 2025-11-26 .. 2026-11-25, counted month by month on a calendar
+# (Saturdays + Sundays per month, then weekday holidays added). The count is
+# for THAT window and is checked against it below: a moved model window stops
+# this case until the calendar is counted again by hand.
+#   summer (Jun-Oct 2026): 153 days. Weekend days: Jun: 8, Jul: 8, Aug: 10,
+#     Sep: 8, Oct: 9 = 43, plus Labor Day (Monday 2026-09-07) = 44; 2026-07-04
+#     is already a Saturday. Weekdays: 153 - 44 = 109.
+#   winter (Nov-May): 5 + 31 + 31 + 28 + 31 + 30 + 31 + 25 = 212 days. Weekend
+#     days: Nov 26-30 2025: 2, Dec: 8, Jan: 9, Feb: 8, Mar: 9, Apr: 8, May: 10,
+#     Nov 1-25 2026: 7 = 61, plus Thanksgiving 2025, Christmas, New Year's,
+#     Presidents' Day, Memorial Day and Veterans Day 2026 (all weekdays) = 67.
+#     Weekdays: 212 - 67 = 145. Thanksgiving 2026 (Nov 26) is the day after
+#     the window ends; Veterans Day 2025 is before it starts.
+#   March + April 2026 weekdays: (31 - 9) + (30 - 8) = 44 of the 145.
+HAND_WINDOW = (dt.date(2025, 11, 26), dt.date(2026, 11, 25))
+HAND_DAYS = {"S_weekday": 109, "S_offpeak": 44, "W_weekday": 145, "W_offpeak": 67,
              "W_weekday_mar_apr": 44}
 
 
@@ -216,6 +245,13 @@ BIG_INVOICE_HOUSEHOLD = SYNTH_HOUSEHOLD.replace("20000", "10000000")
 
 
 def case_old_structure_uses_weekend_and_holiday_windows():
+    assert (MW.START, MW.END) == HAND_WINDOW, (
+        f"the model window is {MW.START}..{MW.END}; HAND_DAYS and HOLIDAYS_IN_WINDOW "
+        f"were counted by hand for {HAND_WINDOW[0]}..{HAND_WINDOW[1]}. Count the "
+        "calendar again for the new window; do not compute it from the code under test")
+    assert HOLIDAYS_IN_WINDOW == {d for y in (MW.START.year, MW.END.year)
+                                  for d in R.holidays((y,)) if MW.START <= d <= MW.END}, (
+        "the hand-listed holidays differ from rates.holidays() inside the window")
     counted = {k: 0 for k in HAND_DAYS}
     d = WINDOW_START
     while d < WINDOW_END:
@@ -260,17 +296,17 @@ def case_old_structure_uses_weekend_and_holiday_windows():
     # A target the table never reaches states that, with the shortfall, for both
     # targets and in the sensitivity: never a missing key that reads as a date.
     last = out["years"][-1]["cumulative_usd"]
-    assert out["data_through"] == "2026-07-23", out
+    assert out["data_through"] == MW.END_ISO, out
     for name, target in (("gross", 10000000), ("net_itc", 7000000)):
         got = out["crossover"][name]
         assert got == {"reached": False, "target_usd": target, "cumulative_usd": last,
                        "shortfall_usd": target - last, "margin_usd": last - target,
-                       "data_through": "2026-07-23"}, got
+                       "data_through": MW.END_ISO}, got
         assert sens["crossover"][name]["reached"] is False, sens
-    assert "gross $10,000,000 not reached by 2026-07-23" in stdout, stdout[-600:]
+    assert f"gross $10,000,000 not reached by {MW.END_ISO}" in stdout, stdout[-600:]
 
-    # 2026 is valued by day: 59 of its 204 flat days at the old-structure value,
-    # 145 at the current one (RATE_IDX[2026] / RATE_IDX[2026] = 1). The blended
+    # The window's last year is valued by day: DAYS_2026_BEFORE_CHANGE of its
+    # DAYS_2026 flat days at the old-structure value, the rest at the current one (RATE_IDX[2026] / RATE_IDX[2026] = 1). The blended
     # values are read back at 4 decimals, so the hand value holds within $1.
     per_day = PROD_2026_KWH / DAYS_2026
     days_from = DAYS_2026 - DAYS_2026_BEFORE_CHANGE
@@ -310,6 +346,85 @@ rows = [(5, 1, False), (6, 1, False), (13, 1, False), (13, 3, False), (9, 4, Fal
 print(" ".join(lp._per_old(*r) for r in rows))
 print(" ".join(lp._per_old(h, m, o, False) for h, m, o in rows))
 """
+
+
+PRODUCTION_TABLE_PROBE = """
+import datetime as dt, json, pathlib, sys
+import lifetime_payback as lp
+data = pathlib.Path("data")
+D = dt.date
+def series(first, last, kwh):
+    out, day = {}, first
+    while day <= last:
+        out[day] = kwh
+        day += dt.timedelta(days=1)
+    return out
+def stops(fn):
+    try:
+        fn()
+    except SystemExit as e:
+        return str(e)
+    return None
+(data / lp.YEARLY_PRODUCTION).write_text(
+    "year,kwh_generated,kwh_exported\\n2029,1000.49,1\\n2030,2000.50,1\\n")
+full = series(D(2031, 1, 1), D(2031, 2, 9), 2.5)        # 40 days x 2.5 = 100.0
+out = {"table": lp.production_table(data, D(2031, 2, 9), full),
+       "shorter": lp.production_table(data, D(2031, 1, 10), full)[2031],
+       "gap": stops(lambda: lp.production_table(
+           data, D(2031, 2, 9), {k: v for k, v in full.items() if k != D(2031, 1, 20)})),
+       "late_start": stops(lambda: lp.production_table(
+           data, D(2031, 2, 9), series(D(2031, 1, 2), D(2031, 2, 9), 2.5))),
+       "year_missing": stops(lambda: lp.production_table(data, D(2032, 2, 9),
+                                                         series(D(2032, 1, 1), D(2032, 2, 9), 1.0))),
+       "partial_year_in_file": stops(lambda: lp.production_table(data, D(2030, 6, 1),
+                                                                 series(D(2030, 1, 1), D(2030, 6, 1), 1.0))),
+       "no_table": stops(lambda: lp.cumulative_table(0.4, 0.2, 2031, "2031-02-09", full))}
+(data / lp.YEARLY_PRODUCTION).unlink()
+out["no_file"] = stops(lambda: lp.production_table(data, D(2031, 2, 9), full))
+print(json.dumps({k: (v if not isinstance(v, dict) else {str(a): b for a, b in v.items()})
+                  for k, v in out.items()}))
+"""
+
+
+def case_production_table_is_derived_from_the_committed_records():
+    """The value table's production is DERIVED: complete years from the yearly
+    record, rounded to whole kWh, and the window's last year from the dated
+    daily series, January 1 through the window's last day. Hand fixture:
+    1000.49 -> 1000, 2000.50 -> 2000, forty days at 2.5 kWh -> 100, ten days
+    -> 25. A gap in the series, a series that starts after January 1, a
+    missing complete year, a yearly row for the partial year, a missing yearly
+    file, and a table that was never built each stop the run.
+
+    On the committed files the derivation is checked against an independent
+    read: the yearly CSV's rounded totals, and the daily CSV summed here from
+    January 1 through model_window.END."""
+    got = json.loads(_probe(PRODUCTION_TABLE_PROBE))
+    assert got["table"] == {"2029": 1000, "2030": 2000, "2031": 100}, got["table"]
+    assert got["shorter"] == 25, got
+    assert "does not cover 2031-01-20" in got["gap"], got["gap"]
+    assert "does not cover 2031-01-01" in got["late_start"], got["late_start"]
+    assert "every year through 2031" in got["year_missing"], got["year_missing"]
+    assert "production to date" in got["partial_year_in_file"], got["partial_year_in_file"]
+    assert "no production table given" in got["no_table"], got["no_table"]
+    assert "yearly production not found" in got["no_file"], got["no_file"]
+
+    data = ANALYSIS.parent / "data"
+    with (data / "pvoutput_yearly_2020-2025.csv").open(newline="") as fh:
+        want = {int(r["year"]): int(round(float(r["kwh_generated"]))) for r in csv.DictReader(fh)}
+    with (data / "pvoutput_daily.csv").open(newline="") as fh:
+        days = {r["date"]: float(r["generated_kwh"]) for r in csv.DictReader(fh)}
+    first = dt.date(MW.END.year, 1, 1)
+    span = [(first + dt.timedelta(days=i)).isoformat() for i in range((MW.END - first).days + 1)]
+    assert all(day in days for day in span), "the committed daily series has a gap"
+    want[MW.END.year] = int(round(sum(days[day] for day in span)))
+    committed = json.loads((data / "lifetime_payback.json").read_text())
+    assert {y["year"]: y["production_kwh"] for y in committed["years"]} == want, (
+        {y["year"]: y["production_kwh"] for y in committed["years"]}, want)
+    assert "PROD = {" not in (ANALYSIS / "lifetime_payback.py").read_text(), (
+        "lifetime_payback.py types a production table again")
+    return (f"hand fixture gives 1000/2000/100 kWh and six refusals; the committed artifact's "
+            f"production ({want[MW.END.year]:,} kWh for {MW.END.year} through {MW.END_ISO}, "
+            f"{len(want) - 1} complete years) equals the yearly record and the daily series")
 
 
 def case_per_old_truth_table():
@@ -497,7 +612,12 @@ def case_generator_refuses_a_daily_series_with_a_missing_day():
         (tmp / "data" / "pvoutput_daily.csv").unlink()
         r2 = subprocess.run([sys.executable, "lifetime_payback.py"], cwd=tmp,
                             capture_output=True, text=True, timeout=120)
-    assert r.returncode != 0 and "cannot be split" in r.stderr, (r.returncode, r.stderr[-500:])
+    # The refusal now comes from production_table(), which sums the change
+    # year's production to date from this same series and names the missing
+    # day; cumulative_table()'s own "cannot be split" refusal is exercised by
+    # the direct probes, which hand it a production table.
+    assert r.returncode != 0 and "does not cover 2026-02-14" in r.stderr \
+        and "series with a gap" in r.stderr, (r.returncode, r.stderr[-500:])
     assert not written, "an artifact was written from an uncovered change year"
     assert r2.returncode != 0 and "not found" in r2.stderr, (r2.returncode, r2.stderr[-500:])
     return ("the generator exits without an artifact when the daily series misses "
@@ -787,6 +907,7 @@ def case_change_date_matches_the_audit_and_no_year_level_switch_remains():
 CASES = [case_derive_blended_matches_hand_computation,
          case_old_structure_uses_weekend_and_holiday_windows,
          case_per_old_truth_table,
+         case_production_table_is_derived_from_the_committed_records,
          case_production_is_valued_by_the_structure_in_force_on_its_day,
          case_dated_split_decides_whether_the_cost_is_recovered,
          case_generator_refuses_a_daily_series_with_a_missing_day,

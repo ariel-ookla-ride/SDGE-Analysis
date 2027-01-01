@@ -47,6 +47,14 @@
 #                                             studies. Export helpers and secrets stay out.
 #   private/verify/usage.csv, samA.csv, samB.csv  the sandbox copies the verify flow
 #                                             expects (samA=partial year, samB=full year)
+#   private/1-raw-data/superseded/Electric_15_Minute_*.csv
+#                                             (exactly one) the superseded interval export
+#                                             that covers the DSGS backtest's own study
+#                                             period. Read here, never copied into the
+#                                             destination archive: only the sandbox copy
+#                                             below is written
+#   private/verify/usage.dsgs-study.csv       the sandbox copy of that export
+#                                             (dsgs_vpp_backtest.py's STUDY_USAGE_CSV)
 #
 # Deliberately NOT staged: private/1-raw-data/dsgs_events/ and
 # .../sdge_nbt_export_rates/ -- both are read only under a non-default flag
@@ -2557,6 +2565,45 @@ fi
   "source:      $_nbc_interval" "expected:    a file with exactly one name"
 _nbc_basename=${_nbc_interval##*/}
 
+# The DSGS backtest reads its own interval export, private/verify/usage.dsgs-study.csv:
+# a copy of the one superseded Green Button export that covers that study's period.
+# Same checks as the NBC input above. The archive directory itself is not staged, so
+# its other entries are not inputs and never join the copy set.
+_dsgs_archive="$SRC/private/1-raw-data/superseded"
+for _dir in "$SRC/private" "$SRC/private/1-raw-data" "$_dsgs_archive"; do
+  if [ -L "$_dir" ] || [ ! -d "$_dir" ]; then
+    _refuse "the DSGS study source path is not an ordinary directory" \
+      "source:      $_dir" \
+      "archive:     private/1-raw-data/superseded" \
+      "expected:    real source directories, without symbolic links"
+  fi
+done
+_dsgs_inputs=()
+for _f in "$SRC"/private/1-raw-data/superseded/Electric_15_Minute_*.csv; do
+  [ -e "$_f" ] || [ -L "$_f" ] || continue
+  _dsgs_inputs[${#_dsgs_inputs[@]}]="$_f"
+done
+[ ${#_dsgs_inputs[@]} -eq 1 ] || \
+  _refuse "the DSGS study needs exactly one superseded interval export" \
+    "source:      $_dsgs_archive" \
+    "found:       ${#_dsgs_inputs[@]} matches for Electric_15_Minute_*.csv" \
+    "expected:    exactly one ordinary, singly-linked interval file --" \
+    "             private/verify/usage.dsgs-study.csv is a copy of it, and this" \
+    "             script cannot choose between two"
+_dsgs_interval="${_dsgs_inputs[0]}"
+if [ -L "$_dsgs_interval" ] || [ ! -f "$_dsgs_interval" ]; then
+  _refuse "the DSGS study source input in private/1-raw-data/superseded is unsafe" \
+    "source:      $_dsgs_interval" \
+    "expected:    an ordinary file without symbolic links"
+fi
+if ! _shared=$(find "$_dsgs_interval" -type f -links +1 -print); then
+  _refuse "the DSGS study source link count in private/1-raw-data/superseded could not be read" \
+    "source:      $_dsgs_interval" "expected:    a readable, singly-linked file"
+fi
+[ -z "$_shared" ] || _refuse "the DSGS study source input in private/1-raw-data/superseded is a hard link" \
+  "source:      $_dsgs_interval" "expected:    a file with exactly one name"
+_dsgs_basename=${_dsgs_interval##*/}
+
 # The CAISO day-cache is OPTIONAL, so its absence is not a refusal -- but the
 # decision is a source-side one and is taken here, once, so the path scan below
 # and the copy further down are driven by the same answer. Scanning a subtree
@@ -2924,8 +2971,8 @@ _reject_multilinked_under() {   # $1 = a directory `cp -R` may write anywhere be
 # entry by entry against the source's (electric-bills/, gas-bills/,
 # caiso_raw/), and the two globbed top-level names compared by basename. The
 # named single files -- household.yaml, gas.csv, the billing-history export,
-# usage.csv, samA.csv, samB.csv -- are overwritten by every run and so can
-# never be stale.
+# usage.csv, usage.dsgs-study.csv, samA.csv, samB.csv -- are overwritten by
+# every run and so can never be stale.
 #
 # ALL THREE SUBTREES ARE COMPARED, including the ones this run will not write.
 # That is the opposite scoping from the link scans above, and deliberately: a
@@ -3135,7 +3182,7 @@ _check_dir_slot "$DST_REAL/private/verify"
 # than by hand. A pattern that matches nothing in the source stays literal and
 # simply matches no destination path, which every check below treats as absent.
 #
-# private/verify is still NOT scanned in full: this script writes exactly three
+# private/verify is still NOT scanned in full: this script writes exactly four
 # named files there, while the sandbox around them legitimately holds a venv
 # whose bin/ entries are symlinks -- scanning it would refuse a normal re-stage
 # over a working sandbox for links this script never touches. Same principle,
@@ -3165,6 +3212,7 @@ done
 
 _dst_leaves=("$DST_REAL/private/household.yaml"
              "$DST_REAL/private/verify/usage.csv"
+             "$DST_REAL/private/verify/usage.dsgs-study.csv"
              "$DST_REAL/private/verify/samA.csv"
              "$DST_REAL/private/verify/samB.csv"
              "$DST_REAL/private/1-raw-data/gas.csv"
@@ -3697,6 +3745,8 @@ fi
 
 cp "$SRC"/private/1-raw-data/Electric_15_Minute_*.csv "$_STAGE_VERIFY/usage.csv" \
   || _copy_failed "private/1-raw-data/Electric_15_Minute_*.csv -> private/verify/usage.csv"
+cp -- "$_dsgs_interval" "$_STAGE_VERIFY/usage.dsgs-study.csv" \
+  || _copy_failed "private/1-raw-data/superseded/$_dsgs_basename -> private/verify/usage.dsgs-study.csv"
 cp "$SRC/private/1-raw-data/enphase_sam8760_2026.csv" "$_STAGE_VERIFY/samA.csv" \
   || _copy_failed "private/1-raw-data/enphase_sam8760_2026.csv -> private/verify/samA.csv"
 cp "$SRC/private/1-raw-data/enphase_sam8760_2025.csv" "$_STAGE_VERIFY/samB.csv" \

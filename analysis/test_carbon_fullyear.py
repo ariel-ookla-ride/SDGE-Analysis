@@ -239,6 +239,85 @@ def case_partial_raw_cache_merges_with_a_valid_committed_csv():
             "rather than letting the partial cache shadow it")
 
 
+def case_coverage_regression_guard_compares_only_the_same_analysis_year():
+    """Issue #325. "Never rebuild with less coverage than committed" compares
+    two builds of ONE analysis year. Four hand-built situations, each with a
+    raw cache that withholds N of the year's days:
+
+      A  355 covered; committed artifact, SAME year, 360 covered
+            -> aborts: 355 < 360 (the regression guard)
+      B  355 covered; committed artifact with NO stated year, 360 covered
+            -> aborts the same way: an unstated year is not another year
+      C  355 covered; committed artifact of ANOTHER stated year, 365 covered
+            -> the guard does not fire (a NOTICE says the counts are not
+               compared) and the run goes on past the 350 floor
+      D  345 covered; committed artifact of ANOTHER stated year, 365 covered
+            -> still aborts, at the 350 floor, naming the missing dates:
+               lifting the comparison never lifts the floor
+
+    In C the run is stopped right after both gates by pointing the household
+    loader at a file that does not exist, so no private data is needed."""
+    import contextlib
+    import io
+    import behavior_rebuild as br
+    import model_window as MW
+    days = pd.date_range(C.YEAR_START, C.YEAR_END, freq="D")
+    legacy = {pd.Timestamp(f"{d[:4]}-{d[4:6]}-{d[6:]}") for d in
+              json.loads(C.OLD_RESULTS.read_text())["source"]["sample_days"].values()}
+    candidates = [d for d in days if d not in legacy]
+    other_year = "2031-01-01 .. 2031-12-31 (365 days)"
+    assert other_year != MW.SPAN_WITH_DAYS
+
+    def run(n_withhold, prior_coverage):
+        withheld = set(candidates[-n_withhold:])
+        with tempfile.TemporaryDirectory() as td:
+            cdir = pathlib.Path(td) / "caiso_raw"
+            cdir.mkdir()
+            for dt_ in days:
+                if dt_ not in withheld:
+                    _write_caiso_day(cdir, dt_.strftime("%Y%m%d"))
+            results = pathlib.Path(td) / "prior_results.json"
+            results.write_text(json.dumps({"coverage": prior_coverage}))
+            saved = (C.CAISO_DIR, C.HOURLY_CSV, C.RESULTS_JSON, br.CSV)
+            C.CAISO_DIR, C.HOURLY_CSV, C.RESULTS_JSON = cdir, pathlib.Path(td) / "nope.csv", results
+            br.CSV = str(pathlib.Path(td) / "no_meter_export.csv")
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    C.main()
+                outcome = ("completed", "")
+            except SystemExit as e:
+                outcome = ("exit", str(e))
+            except (FileNotFoundError, OSError) as e:
+                outcome = ("reached_household_data", str(e))
+            finally:
+                C.CAISO_DIR, C.HOURLY_CSV, C.RESULTS_JSON, br.CSV = saved
+            assert results.read_text() == json.dumps({"coverage": prior_coverage}), (
+                "a refused run rewrote the committed artifact")
+        return outcome, out.getvalue()
+
+    same = {"analysis_year": MW.SPAN_WITH_DAYS, "days_covered": 360}
+    (kind, msg), _ = run(10, same)
+    assert kind == "exit" and "available coverage is 355 day(s)" in msg \
+        and "built from 360" in msg, (kind, msg)
+    (kind, msg), _ = run(10, {"days_covered": 360})
+    assert kind == "exit" and "available coverage is 355 day(s)" in msg, (kind, msg)
+    (kind, msg), printed = run(10, {"analysis_year": other_year, "days_covered": 365})
+    assert kind == "reached_household_data", (kind, msg)
+    assert "NOTICE" in printed and "are not compared" in printed and other_year in printed, printed
+    (kind, msg), printed = run(20, {"analysis_year": other_year, "days_covered": 365})
+    assert kind == "exit" and "only 345/365 days covered (need >=350)" in msg, (kind, msg)
+    assert "available coverage is" not in msg, msg
+    for dt_ in candidates[-20:]:
+        assert dt_.strftime("%Y-%m-%d") in msg, dt_
+    # the equal case of the same year is not a regression
+    (kind, msg), _ = run(10, {"analysis_year": MW.SPAN_WITH_DAYS, "days_covered": 355})
+    assert kind == "reached_household_data", (kind, msg)
+    return ("355 covered days abort against 360 of the same year and against 360 of an "
+            "unstated year; against 365 of another stated year the run passes both gates "
+            "with a NOTICE; 345 covered days abort at the 350 floor either way")
+
+
 def case_intensity_sanity_bounds_reject_garbage():
     try:
         C._check("test", np.array([1e6] * 24, dtype=float))
@@ -1058,6 +1137,7 @@ def case_artifact_strings_carry_no_process_narrative():
 
 
 CASES = [case_artifact_strings_carry_no_process_narrative,
+         case_coverage_regression_guard_compares_only_the_same_analysis_year,
     case_hourly_intensity_parses_a_raw_day,
     case_build_covered_from_raw_reads_the_cache_and_legacy_days,
     case_committed_csv_schema_and_truncation_fail_closed,

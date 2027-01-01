@@ -2811,10 +2811,19 @@ def case_artifact_publishes_the_pv_ceiling_basis_split():
                   100.0 * sp["measured_hour_intervals"] / g["intervals"], 1e-3)
     assert _close(sp["nameplate_pct"],
                   100.0 * sp["nameplate_intervals"] / g["intervals"], 1e-3)
-    # this window: both named sources of uncovered hours are present
+    # The DST days are always uncovered. Whether a tail of the window lies
+    # after the last hour the Enphase files measured is a fact of the staged
+    # exports, read here from the artifact's own lag record: the tail's
+    # interval count must be the lag's, and it is present exactly when the
+    # meter window runs past the Enphase coverage. (The tail's code path is
+    # exercised on a hand-built frame by the synthetic split case above.)
     by = sp["nameplate_intervals_by_reason"]
     assert by["excluded_dst_day"] > 0, by
-    assert by["after_the_last_hour_the_enphase_files_measured"] > 0, by
+    lag = sp["enphase_coverage_lag"]
+    tail = by.get("after_the_last_hour_the_enphase_files_measured", 0)
+    assert tail == lag["lag_intervals"], (by, lag["lag_intervals"])
+    assert (tail > 0) is (lag["lag_hours"] > 0), (tail, lag["lag_hours"])
+    assert set(by) <= {"excluded_dst_day", "after_the_last_hour_the_enphase_files_measured"}, by
     # the DST days carry every interval of both transition Sundays
     assert by["excluded_dst_day"] == sum(
         len(R.expected_day_hours(dt.date.fromisoformat(s)))
@@ -5075,8 +5084,42 @@ def case_the_two_paths_keep_their_shared_blocks_in_lockstep():
             "between the solar and no-solar paths")
 
 
+def case_only_a_full_all_zero_final_day_is_dropped_from_the_meter_rows():
+    """The placeholder rule this script shares with tou_audit.py and
+    nbc_bill_reconciliation.py (interval_export.py), on hand-built meter rows
+    (day, hour, consumption, generation). The final day's 96 zero rows are
+    dropped and the day is returned for the artifact; an all-zero day in the
+    middle, a final day with generation only, and a final day cut short are
+    all kept. load_intervals() itself no longer drops anything."""
+    d1, d2, d3 = dt.date(2026, 4, 1), dt.date(2026, 4, 2), dt.date(2026, 4, 3)
+    full = lambda d, c, g: [(d, h, c, g) for h in R.expected_day_hours(d)]
+    rows = full(d1, 0.5, 0.0) + full(d2, 0.5, 0.1) + full(d3, 0.0, 0.0)
+    kept, day = S.drop_placeholder_final_day(rows)
+    assert day == d3 and {r[0] for r in kept} == {d1, d2} and len(kept) == 192, day
+    middle = full(d1, 0.5, 0.0) + full(d2, 0.0, 0.0) + full(d3, 0.5, 0.0)
+    assert S.drop_placeholder_final_day(middle) == (middle, None)
+    sun_only = full(d1, 0.5, 0.0) + full(d3, 0.0, 0.2)
+    assert S.drop_placeholder_final_day(sun_only) == (sun_only, None)
+    short = full(d1, 0.5, 0.0) + full(d3, 0.0, 0.0)[:40]
+    assert S.drop_placeholder_final_day(short) == (short, None)
+    with tempfile.TemporaryDirectory() as td:
+        path = pathlib.Path(td) / "meter.csv"
+        _write_synth_meter(path, rows)
+        loaded = S.load_intervals(path)
+    assert len(loaded) == 288 and max(r[0] for r in loaded) == d3, (
+        "load_intervals must return every row; the drop is one named step")
+    committed = json.loads(S.OUT.read_text())["provenance"]
+    assert "placeholder_final_day_dropped" in committed and committed["placeholder_rule"], committed
+    if committed["placeholder_final_day_dropped"]:
+        assert (dt.date.fromisoformat(committed["placeholder_final_day_dropped"])
+                - dt.date.fromisoformat(committed["window_end"])).days == 1, committed
+    return ("only a full all-zero final day is dropped from the meter rows, and the artifact "
+            f"records it: {committed['placeholder_final_day_dropped']}")
+
+
 CASES = [
     case_220_87_chain_on_hand_computed_inputs,
+    case_only_a_full_all_zero_final_day_is_dropped_from_the_meter_rows,
     case_220_87_socket_step_follows_the_three_socket_states,
     case_three_valued_verdict_needs_both_bases,
     case_remaining_headroom_omits_an_absent_socket,

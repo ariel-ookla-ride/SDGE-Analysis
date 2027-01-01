@@ -28,9 +28,9 @@ Billing mechanics (NEM 2.0 model; exact utility replication remains unresolved):
   * Base Services Charge per day
 TOU windows as implemented here: on-peak 16-21 daily; super-off-peak 0-6 + 10-14
 weekdays, 0-14 weekends; off-peak otherwise. These are the frozen June 2026 tariff windows used
-for the model projection. analysis/tou_audit.py checks historical windows over
-13 fully covered billing periods from 2025-06-27 through 2026-06-26, using its
-printed-kWh rounding tolerances; newer incomplete periods remain excluded.
+for the model projection. analysis/tou_audit.py checks historical windows for
+fully covered billing periods using its printed-kWh rounding tolerances.
+data/tou_audit_summary.json lists the included periods and exclusions.
 
 APPLICABILITY (read before reusing for your own house): the netting STRUCTURE
 above is NEM 2.0 -- monthly per-period netting with retail-rate export credit.
@@ -50,9 +50,9 @@ Two things it deliberately does not do, both established by that audit:
     super-off-peak while leaving the period total right. Anything re-billing
     history needs the historical WINDOWS, not just historical prices.
   * The eight tariff holidays in research/rates-reference.md take WEEKEND windows.
-    Each is confirmed against the bills by analysis/tou_audit.py: dropping any one
-    makes its billing period reconcile worse, by 5.0 to 59.3 kWh against a 3.0 kWh
-    rounding bound. Callers get this by passing off_peak_day(date) as period()'s
+    See tou_audit_summary.json for evidence by holiday. A Saturday holiday
+    has the weekend window even without the holiday rule.
+    Callers get this by passing off_peak_day(date) as period()'s
     is_weekend argument rather than a bare weekday test.
 """
 import datetime as _dt
@@ -77,17 +77,22 @@ allin  = lambda s, p: UDC[s][p] + CEA[s][p] + PCIA + NBC  # upper marginal impor
 def holidays(years):
     """The eight tariff holidays that take weekend TOU windows.
 
-    Source: research/rates-reference.md. Confirmed against the bills individually
-    by analysis/tou_audit.py -- this is measured, not assumed.
+    Source: research/rates-reference.md. See tou_audit_summary.json for
+    the evidence available for each date.
 
     WEEKEND-FALLING HOLIDAYS carry the documented observed-day rule: SDG&E's
     holiday-TOU documentation (sdge.ca/sdge-holiday-rates, read 2026-07-29) states
     an asymmetric shift -- a SUNDAY holiday is also observed the following Monday;
     a SATURDAY holiday does not shift. Only the four fixed-date holidays can fall
     on a weekend, so the rule is applied to those. This is DOCUMENTATION-SOURCED,
-    not yet bill-confirmed: no holiday in the audited statement corpus falls on a
-    weekend, and the documented rule changes no date inside any current analysis
-    window -- the first date it adds is 2027-07-05 (July 4, 2027 is a Sunday).
+    not yet bill-confirmed. A weekend holiday that falls inside an audited
+    billing period is scored by tou_audit.weekend_shift_evidence() and recorded
+    in data/tou_audit_summary.json (weekend_holiday_shift_evidence): read the
+    outcome there, not here. A Saturday holiday (the rule: no shift) can be
+    audited without the rule adding any date; an outcome of "indeterminate"
+    leaves the rule documentation-sourced. The documented rule changes no date
+    inside any current analysis window -- the first date it adds is 2027-07-05
+    (July 4, 2027 is a Sunday).
     Encoding it now keeps this calendar aligned with the operational layers that
     already carry the observed dates (PVOutput's tariff Public Holidays list and
     the observatory holidays table, both seeded 2026-07-29); leaving it out would

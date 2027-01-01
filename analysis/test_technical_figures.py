@@ -382,6 +382,10 @@ CALLS = {
     "phantom_kwh_at_the_all_in_rate":
         lambda tree: _hour_weighted_all_in_rate(tree) * Decimal(repr(json.loads(
             tree.text("data/deep_results.json"))["phantom"]["annual_kwh"])),
+    # The deleted flat 0.20 $/kWh literal the 3.5 passage names, as a share below
+    # the hour-weighted all-in rate.
+    "flat_literal_below_all_in_rate_pct":
+        lambda tree: (1 - Decimal("0.20") / _hour_weighted_all_in_rate(tree)) * 100,
     "gas_window_therms": _gas_window_therms,
     "least_negative_cca_period_delta": lambda tree: _cca_cheaper_period_delta(tree, max),
     "most_negative_cca_period_delta": lambda tree: _cca_cheaper_period_delta(tree, min),
@@ -688,51 +692,51 @@ def _gas_rate(column, segment):
 
 
 def _segment_days(segment):
-    return C(GAS_DETAIL, "segment_days", statement_date="2025-10-29",
+    return C(GAS_DETAIL, "segment_days", statement_date="2026-03-31",
              charge_type="gas_service", segment=segment)
 
 
 # 3.8 behavior_rebuild
-allow("3.8", "$2,464", "other_artifact", ref=J(BDP, "pw3", "value", "save"))
-allow("3.8", "$2,378", "other_artifact",
+allow("3.8", "$2,406", "other_artifact", ref=J(BDP, "pw3", "value", "save"))
+allow("3.8", "$2,339", "other_artifact",
       ref=J(BDP, "post_behavior", "mid", "battery_marginal"))
-for _band, _fig in (("on_peak", "34.8%"), ("off_peak_9pm_to_midnight", "11.9%"),
-                    ("off_peak_other_hours", "53.3%")):
+for _band, _fig in (("on_peak", "27.4%"), ("off_peak_9pm_to_midnight", "16.6%"),
+                    ("off_peak_other_hours", "56.0%")):
     allow("3.8", _fig, "derived",
           expr=("pct", J(*_SHIFT_A, "source_kwh_by_band", _band),
                 J(*_SHIFT_A, "source_kwh_total")))
-allow("3.8", "2,548.2 kWh", "derived", expr=_OFFPEAK_HIGH_POWER)
-allow("3.8", "840.7 kWh", "derived", expr=_NOT_DETECTED_EV)
+allow("3.8", "2,093.6 kWh", "derived", expr=_OFFPEAK_HIGH_POWER)
+allow("3.8", "726.5 kWh", "derived", expr=_NOT_DETECTED_EV)
 
 # 3.11 lifetime paragraph, 3.12 lifetime_payback
-allow("3.11-lifetime", "$4,952", "derived",
+allow("3.11-lifetime", "$4,974", "derived",
       expr=("diff", J(LP, "nosolar_bill_usd"), J(BR, "baseline", "model_bill")))
-allow("3.11-lifetime", "$4,901", "other_artifact", ref=J(BR, "baseline", "model_bill"))
-allow("3.12", "0.54 kWh", "other_artifact",
-      ref=J("data/tou_audit_summary.json", "midday_sop_changeover", "best_residual_kwh"))
+allow("3.11-lifetime", "$4,431", "other_artifact", ref=J(BR, "baseline", "model_bill"))
 
 # 3.13 battery_dispatch_policies
-allow("3.13", "840.7 kWh", "derived", expr=_NOT_DETECTED_EV)
-allow("3.13", "8,520 kWh", "derived",
+allow("3.13", "726.5 kWh", "derived", expr=_NOT_DETECTED_EV)
+allow("3.13", "7,657 kWh", "derived",
       expr=("sum", J("data/report_data.json", "periods_chart", "import_kwh", 1),
             J("data/report_data.json", "periods_chart", "import_kwh", 2)))
-allow("3.13", "$2,543.47", "other_artifact", ref=J(PFD, "perfect_foresight_save_usd"))
-allow("3.13", "$79.47", "other_artifact",
+allow("3.13", "$2,487.48", "other_artifact", ref=J(PFD, "perfect_foresight_save_usd"))
+allow("3.13", "$81.48", "other_artifact",
       ref=J(PFD, "published_comparison", "optimality_gap_usd"))
-allow("3.13", "3.23%", "other_artifact",
+allow("3.13", "3.39%", "other_artifact",
       ref=J(PFD, "published_comparison", "optimality_gap_pct_of_published"))
 for _fig, _bound in (("51¢", "lowest"), ("87¢", "highest")):
     allow("3.13", _fig, "derived",
           expr=CALL(f"{_bound}_import_cents_outside_super_off_peak", "analysis/rates.py"))
+allow("3.13", "60%", "constant", file="analysis/battery_dispatch_policies.py",
+      text='lim = cap if policy == "greedy" else 0.6 * cap', fraction=True)
 allow("3.13", "40 kWh", "lineage",
       reason="the size of a convention gap the same sentence says is closed")
-allow("3.13", "6.3%", "private_only",
+allow("3.13", "6.7%", "private_only",
       reason="share of 15-minute intervals with both import and export; needs "
              "the interval export, which is not tracked")
-allow("3.13", "47.6%", "private_only",
+allow("3.13", "43.0%", "private_only",
       reason="midday share of the surplus the greedy policy stores; the "
              "artifact records the published value policy only")
-allow("3.13", "50%", "private_only",
+allow("3.13", "54.1%", "private_only",
       reason="off-peak share of the surplus the greedy policy stores; the "
              "artifact records the published value policy only")
 
@@ -751,17 +755,14 @@ for _fig in ("0.039%", "0.137%"):
                  "which is not tracked")
 
 # 3.17 carbon_dispatch_tradeoff
-allow("3.17", "14.6%", "private_only",
+allow("3.17", "14.1%", "private_only",
       reason="share of solar-surplus intervals above the charge threshold; "
              "needs the interval export, which is not tracked")
-allow("3.17", "79%", "derived",
+allow("3.17", "78%", "derived",
       expr=("pct", J(CDT, "policies", "C_union", "savings_vs_baseline_usd"),
             J(CDT, "policies", "A_cost_min", "savings_vs_baseline_usd")))
 
 # 3.18 nem3_grandfathering
-allow("3.18", "$2,106.32", "derived",
-      expr=("diff", J(NEM3, "nbt_counterfactual", "NBT00", "annual_bill_usd"),
-            J(NEM3, "nem2", "annual_bill_usd_modeled")))
 
 # 3.19 dsgs_vpp_backtest: two run results the generator source states and the
 # artifact does not record.
@@ -771,36 +772,33 @@ allow("3.19", "10.8%", "constant", file="analysis/dsgs_vpp_backtest.py",
       text="same UDC2/Residential/Stationary/2-hr aggregations (~10.8%)")
 
 # 3.27 reprice_by_vintage
-allow("3.27", "$1,622", "lineage",
-      reason="the gap as an earlier section of this document stated it; the "
-             "current gap is the $1,619.16 entry")
-allow("3.27", "$1,619.16", "derived", expr=_VINTAGE_GAP)
-allow("3.27", "16.9%", "derived",
+allow("3.27", "$467.08", "derived", expr=_VINTAGE_GAP)
+allow("3.27", "16.4%", "derived",
       expr=("pct", J(RV, "generation_tou_window_effect"), _VINTAGE_GAP))
-allow("3.27", "76.3%", "derived", expr=("pct", J(RV, "residual_total"), _VINTAGE_GAP))
+allow("3.27", "81.0%", "derived", expr=("pct", J(RV, "residual_total"), _VINTAGE_GAP))
+allow("3.27", "6.3%", "derived",
+      expr=("pct", J(RV, "total_vintage_effect"), _VINTAGE_GAP_SIGNED))
 
 # 3.29 all_electric_endgame, heat_pump_conversion
 allow("3.29", "16.24 therms", "constant", file="analysis/test_heat_pump_conversion.py",
       text="assert abs(measured - 16.24) < 0.005, measured")
-allow("3.29", "3.2 therms", "constant", file="analysis/all_electric_endgame.py",
-      text="DRYER_THERMS_PER_MONTH_RANGE = (3.2, 9.0)\n")
 allow("3.29", "-0.75 kWh", "constant", file="analysis/test_all_electric_endgame.py",
       text="Each interval starts at -0.75 net kWh (0.1 import, 0.85 export).")
 allow("3.29", "0.5 therm", "constant", file="analysis/heat_pump_conversion.py",
       text="SEGMENT_ALLOCATION_TOLERANCE_THERMS = 0.5\n")
-allow("3.29", "0.46875 therms", "derived",
+allow("3.29", "0.069 therms", "derived",
       expr=("product",
-            ("diff", C(GAS_PERIODS, "therms", statement_date="2025-10-29"),
-             C(GAS_PERIODS, "baseline_allowance_therms", statement_date="2025-10-29")),
+            ("diff", C(GAS_PERIODS, "therms", statement_date="2026-03-31"),
+             C(GAS_PERIODS, "baseline_allowance_therms", statement_date="2026-03-31")),
             ("ratio", _segment_days("0"),
              ("sum", _segment_days("0"), _segment_days("1")))))
 allow("3.29", "$26.18", "constant", file="analysis/test_all_electric_endgame.py",
       text="assert abs(true_whole_bill_savings - 26.18) < 0.005")
-allow("3.29", "$288.00", "derived",
+allow("3.29", "$252.55", "derived",
       expr=("diff", J(AEE, "water_heater_conversion", "floor_savings_annual_usd"),
             J(AEE, "water_heater_conversion", "electric_cost_by_scenario",
               "central_3.88", "super_off_peak", "electric_cost_increase_usd")))
-allow("3.29", "$767.25", "derived",
+allow("3.29", "$712.83", "derived",
       expr=("sum",
             J(AEE, "sequencing_and_paybacks", "gas_states", "gas_savings_usd",
               "furnace_alone"),
@@ -827,13 +825,18 @@ allow("3.29", "$11.8272", "derived",
                 "analysis/rates.py"))
 
 # 3.31 marginal_capacity_value
-allow("3.31", "$0.14", "derived",
+allow("3.31", "$0.20", "derived",
       expr=("diff", J(MCV, "clipping", "scaled_ceiling", "bill_delta_usd_yr"),
             J(MCV, "clipping", "fixed_ceiling", "bill_delta_usd_yr")))
 
 # 2.5 gas_monthly_therms; 3.0 and 3.1: constants of the plan model
-allow("2.5", "342.6 therms", "derived",
+allow("2.5", "323.0 therms", "derived",
       expr=CALL("gas_window_therms", "data/gas_monthly_therms.csv"))
+_WEEKEND_HOLIDAY = ("data/tou_audit_summary.json", "weekend_holiday_shift_evidence", 0,
+                    "margins", "none")
+allow("3.0", "0.25 kWh", "other_artifact", ref=J(*_WEEKEND_HOLIDAY, "margin_kwh"))
+allow("3.0", "1.0 kWh", "other_artifact",
+      ref=J(*_WEEKEND_HOLIDAY, "identifiability_bound_kwh"))
 allow("3.0", "0.5 kWh", "constant", file="analysis/tou_audit.py",
       text="ROUNDING_PER_BUCKET = 0.5 ")
 for _sid, _file in (("3.0", "analysis/analyze_norelief.py"), ("3.1", "analysis/analyze.py")):
@@ -852,18 +855,21 @@ allow("3.2", "−$0.03871", "constant", file="analysis/analyze_norelief.py",
       text="CEA_RELIEF = -0.03871 ")
 allow("3.2", "+$0.001", "other_artifact", ref=J(RV, "notes", "cip_adder_usd_explanation"))
 _TOOL_GAP = {}
-for _plan, _tool, _model, _pct in (("EV-TOU-5", "4,519.65", "4,575.58", "+1.24%"),
-                                   ("EV-TOU-2", "5,464.92", "5,536.82", "+1.32%"),
-                                   ("TOU-DR1", "6,373.78", "6,465.87", "+1.44%"),
-                                   ("TOU-DR2", "6,621.44", "6,720.42", "+1.49%")):
+# The capture file holds the tool's figure for each plan. The model's figure and
+# the percent are recomputed from data/plan_results.csv, so the searched text is
+# the plan and the tool's figure only.
+for _plan, _tool, _pct in (("EV-TOU-5", "4,519.65", "−8.30%"),
+                           ("EV-TOU-2", "5,464.92", "−5.25%"),
+                           ("TOU-DR1", "6,373.78", "−2.79%"),
+                           ("TOU-DR2", "6,621.44", "−1.95%")):
     allow("3.2", f"${_tool}", "constant", file=_CAPTURE,
-          text=f"| {_plan} | ${_tool} | ${_model} | {_pct} |")
+          text=f"| {_plan} | ${_tool} |")
     _captured = K(_tool.replace(",", ""))
     _TOOL_GAP[_plan] = ("pct", ("diff", C("data/plan_results.csv", "total", plan=_plan,
                                           provider="SDGE"), _captured), _captured)
     allow("3.2", _pct, "derived", expr=_TOOL_GAP[_plan])
-allow("3.2", "1.2%", "derived", expr=_TOOL_GAP["EV-TOU-5"])
-allow("3.2", "1.5%", "derived", expr=_TOOL_GAP["TOU-DR2"])
+allow("3.2", "8.3%", "derived", expr=_TOOL_GAP["EV-TOU-5"])
+allow("3.2", "1.9%", "derived", expr=_TOOL_GAP["TOU-DR2"])
 
 # 3.5 deep_results
 _DEEP = "analysis/deep_analyses.py"
@@ -874,19 +880,23 @@ allow("3.5", "$1,787", "lineage",
       reason="value of a field that issue #172 deleted from the artifact; the "
              "passage records why it was deleted")
 allow("3.5", "$0.37527", "derived", expr=CALL("hour_weighted_all_in_rate", *_RATE_FILES))
-allow("3.5", "$3,353", "derived",
+allow("3.5", "$3,287", "derived",
       expr=CALL("phantom_kwh_at_the_all_in_rate", "data/deep_results.json", *_RATE_FILES))
-allow("3.5", "1.2%", "other_artifact",
+allow("3.5", "0.9%", "other_artifact",
       ref=J("data/quiet_night_floor.json", "pricing", "reconciliation", "gap_pct"))
-allow("3.5", "−$102", "private_only",
+allow("3.5", "−$65", "private_only",
       reason="change in wasted_vs_perfect per kW of assumed base with the "
              "session set held fixed; needs the interval export, which is not tracked")
-for _fig in ("$3,009", "$1,795", "$1,214"):
-    allow("3.5", _fig, "lineage",
-          reason="session costs at the 0.4 kW base the passage says was "
-                 "replaced by the measured base; the artifact holds the new values")
-allow("3.5", "$1,222", "other_artifact", ref=J(BR, "scenarios", "a", "saved"))
-allow("3.5", "$1,742", "other_artifact",
+for _fig, _what in (("$2,529", "cost_total"), ("$1,770", "cost_if_all_sop"),
+                    ("$759", "wasted_vs_perfect")):
+    allow("3.5", _fig, "private_only",
+          reason=f"ev_sessions.{_what} of the same detector run with the house base "
+                 "set to 0.4 kW instead of the measured base; needs the interval "
+                 "export, which is not tracked")
+allow("3.5", "47%", "derived",
+      expr=CALL("flat_literal_below_all_in_rate_pct", *_RATE_FILES))
+allow("3.5", "$813", "other_artifact", ref=J(BR, "scenarios", "a", "saved"))
+allow("3.5", "$1,730", "other_artifact",
       ref=J("data/extended_results.json", "electrification_dividend",
             "home_ev_cost_if_all_sop"))
 allow("3.5", "20 kWh", "constant", file=_DEEP, text="away=nonev_dl[nonev_dl<max(thresh,20)]")
@@ -897,13 +907,13 @@ allow("3.5", "2.5%", "constant", file=_DEEP, fraction=True,
 # number with a thousands separator.
 allow("3.5", "$12,500,", "constant", file=_DEEP, text="price=rng.uniform(12500,")
 allow("3.5", "$17,000", "constant", file=_DEEP, text=",17000,N)      # installed cost")
-allow("3.5", "$2,378", "other_artifact",
+allow("3.5", "$2,339", "other_artifact",
       ref=J(BDP, "post_behavior", "mid", "battery_marginal"))
-allow("3.5", "$2,464", "other_artifact", ref=J(BDP, "pw3", "value", "save"))
+allow("3.5", "$2,406", "other_artifact", ref=J(BDP, "pw3", "value", "save"))
 allow("3.5", "$1,347", "lineage",
       reason="a hardcoded saving the passage says went stale and was replaced "
              "by a read of the artifact")
-for _fig, _state in (("5.9 yr", "current_behavior"), ("6.1 yr", "post_behavior")):
+for _fig, _state in (("6.0 yr", "current_behavior"), ("6.2 yr", "post_behavior")):
     allow("3.5", _fig, "other_artifact",
           ref=J(BSC, _state, "shipping_products_on_curve", 0, "payback_years"))
 
@@ -917,36 +927,36 @@ for _fig in ("$4,093", "$4,559", "$2,969", "$2,951"):
                  "the passage places under private/; not tracked")
 _CONSERVATION = ("data/service_headroom.json", "gross_reconstruction", "conservation")
 _METER_RECORD = (MCV, "production_profile", "reconciliation_enphase_meter_record")
-allow("3.7", "0.160 kWh", "other_artifact",
+allow("3.7", "0.172 kWh", "other_artifact",
       ref=J(*_CONSERVATION, "against", "enphase_meter", "mae_kwh_per_day"))
-allow("3.7", "0.789 kWh", "other_artifact",
+allow("3.7", "0.778 kWh", "other_artifact",
       ref=J(*_CONSERVATION, "against", "pvoutput", "mae_kwh_per_day"))
 allow("3.7", "2.05%", "derived",
       expr=CALL("threeway_full_year_spread_pct", "data/threeway_production_validation.csv"))
-allow("3.7", "16,839.4 kWh", "other_artifact",
+allow("3.7", "16,956.6 kWh", "other_artifact",
       ref=J(GID, "production", "trailing_year_total_pvoutput_kwh"))
-allow("3.7", "16,501.9 kWh", "other_artifact", ref=J(*_METER_RECORD, "meter_record_kwh_all_days"))
-allow("3.7", "16,459.2 kWh", "other_artifact", ref=J(*_METER_RECORD, "derived_kwh_non_dst_days"))
-allow("3.12b", "$4,901.38", "other_artifact", ref=J(BR, "baseline", "model_bill"))
+allow("3.7", "16,615.7 kWh", "other_artifact", ref=J(*_METER_RECORD, "meter_record_kwh_all_days"))
+allow("3.7", "16,591.9 kWh", "other_artifact", ref=J(*_METER_RECORD, "derived_kwh_non_dst_days"))
+allow("3.12b", "$4,431.21", "other_artifact", ref=J(BR, "baseline", "model_bill"))
 
 # 3.9 soiling_results, 3.10 carbon_results, 3.12c extra_results
-allow("3.9", "$0.3011", "other_artifact", ref=J(LP, "blended_new_tou"))
-allow("3.10", "$1,222.26", "other_artifact", ref=J(BR, "scenarios", "a", "saved"))
-allow("3.12c", "6.6%", "derived",
-      expr=("pct", J(BR, "detection", "ev_kwh_onpeak"), J(BR, "detection", "ev_kwh_total")))
+allow("3.9", "$0.3006", "other_artifact", ref=J(LP, "blended_new_tou"))
+allow("3.10", "$813.01", "other_artifact", ref=J(BR, "scenarios", "a", "saved"))
 
 # 3.16 battery_plan_matrix
 _PLAN_ROW = C("data/plan_results.csv", "total", plan="EV-TOU-5", provider="CEA")
-allow("3.16", "$4,901.38", "other_artifact", ref=J(BR, "baseline", "model_bill"))
-allow("3.16", "$4,881.73", "other_artifact", ref=_PLAN_ROW)
-allow("3.16", "$19.65", "derived", expr=("diff", J(BR, "baseline", "model_bill"), _PLAN_ROW))
-allow("3.16", "$31", "derived",
+allow("3.16", "$4,431.21", "other_artifact", ref=J(BR, "baseline", "model_bill"))
+allow("3.16", "$4,413.40", "other_artifact", ref=_PLAN_ROW)
+allow("3.16", "$17.81", "derived", expr=("diff", J(BR, "baseline", "model_bill"), _PLAN_ROW))
+allow("3.16", "$34", "derived",
       expr=("diff", J(BPM, "mid_package_on_plans", "plans", "EV-TOU-5", "package_save"),
             J(BDP, "post_behavior", "mid", "combined_save")))
 allow("3.16", "$0.50", "constant", file="analysis/report_tokens.py",
       text="abs(c / 100 - d) > 0.5 + 1e-9:")
 allow("3.16", "$2.01", "constant", file="analysis/test_report_consistency.py",
       text="past the $2.01 two of the generator's own $1.00 ")
+allow("3.16", "$1.01", "constant", file="analysis/test_generate_report.py",
+      text="assert abs(no_batt_exact - csv_total) <= 1.01, (")
 allow("3.16", "$1.00", "constant", file="analysis/battery_plan_matrix.py",
       text="assert abs(no_b - ref[plan]) < 1.0, \\\n")
 
@@ -968,12 +978,9 @@ allow("3.21", "−$27.87", "derived",
 # 3.22 battery_sizing_curve
 _CURVE = (BSC, "current_behavior")
 _ELASTICITY = J(*_CURVE, "sensitivity", "energy_elasticity")
-allow("3.22", "90%", "lineage",
-      reason="year-end state of charge of the single-pass run the passage says "
-             "was replaced; the artifact stores the converged boundary only")
 allow("3.22", "0.01 kWh", "constant", file="analysis/battery_sizing_curve.py",
       text="STEADY_STATE_TOL_KWH = 0.01\n")
-allow("3.22", "$2,464.25", "other_artifact",
+allow("3.22", "$2,406.00", "other_artifact",
       ref=J(UR, "calibration", "pre_nominal_single_pass"))
 allow("3.22", "$512.80", "derived", expr=CALL("four_config_cost_slope", BSC))
 allow("3.22", "$43.70", "derived",
@@ -986,10 +993,9 @@ allow("3.22", "0.1%", "derived",
       expr=("pct", ("diff", J(*_CURVE, "sensitivity",
                                "energy_elasticity_charge_held_fixed_diagnostic"),
                     _ELASTICITY), _ELASTICITY))
-allow("3.22", "$2,933", "other_artifact", ref=J(BDP, "pw3x", "value", "save"))
-allow("3.22", "$1.91", "derived",
-      expr=("diff", J(BDP, "pw3x", "value", "save"),
-            J(*_CURVE, "energy_sweep_at_11.5kw", 6, "save_usd")))
+allow("3.22", "$0.91", "derived",
+      expr=("diff", J(BDP, "pw3", "value", "save"),
+            J(*_CURVE, "energy_sweep_at_11.5kw", 2, "save_usd")))
 allow("3.22", "$1,000", "floor",
       expr=CALL("smallest_cross_checked_battery_saving", BDP))
 
@@ -1018,22 +1024,22 @@ allow("3.23", "0.23%", "lineage",
 allow("3.23", "$2,328", "lineage",
       reason="a published saving of an earlier era the sentence says the "
              "current published_save_usd does not equal")
-allow("3.23", "$2,327", "other_artifact", ref=J(BDP, "pw3", "greedy", "save"))
+allow("3.23", "$2,266", "other_artifact", ref=J(BDP, "pw3", "greedy", "save"))
 allow("3.23", "$0.000001", "constant", file="analysis/perfect_foresight_dispatch.py",
       text="more than the unrounded $0.000001 numerical tolerance")
-allow("3.23", "$5.9", "derived",
-      # "$5.9 × 10^-12": the printed mantissa.
+allow("3.23", "$1.6", "derived",
+      # "$1.6 × 10^-12": the printed mantissa.
       expr=("product", J(PFD, "verification", "agreement_usd"), K("1e12")))
 allow("3.23", "$289.60", "other_artifact",
       ref=J(TSS, "current_balance_diagnostics", "annual_fixed_charge_usd"))
 allow("3.23", "$0.79343", "constant", file="analysis/rates.py", text="BSC = 0.79343")
-allow("3.23", "6.3%", "private_only",
+allow("3.23", "6.7%", "private_only",
       reason="share of 15-minute intervals with both import and export; needs "
              "the interval export, which is not tracked")
 allow("3.23", "2.875 kWh", "derived", expr=("ratio", J(PFD, "power_kw"), K("4")))
-allow("3.23", "96.9%", "derived",
+allow("3.23", "96.7%", "derived",
       expr=("pct", _PFD_PUBLISHED, J(PFD, "perfect_foresight_save_usd")))
-allow("3.23", "4,710 kWh", "other_artifact", ref=J(BDP, "pw3", "value", "kwh_served"))
+allow("3.23", "4,629 kWh", "other_artifact", ref=J(BDP, "pw3", "value", "kwh_served"))
 allow("3.23", "+100 kWh", "constant", file="analysis/test_perfect_foresight_dispatch.py",
       text='soc_boundary=("fixed", 2.5), bucket_offsets=[100.0])')
 allow("3.23", "$50", "constant", file="analysis/test_perfect_foresight_dispatch.py",
@@ -1044,8 +1050,10 @@ _SINGLE_PASS_MID = J(UR, "calibration", "mid_nominal_single_pass")
 allow("3.24", "15 year", "lineage",
       reason="the horizon issue #14 names as its premise; no run in this "
              "section uses a 15-year horizon")
-allow("3.24", "$2,377.50", "other_artifact", ref=_SINGLE_PASS_MID)
-allow("3.24", "$0.80", "derived",
+allow("3.24", "$2,339.30", "other_artifact", ref=_SINGLE_PASS_MID)
+allow("3.24", "$2,339", "other_artifact",
+      ref=J(BDP, "post_behavior", "mid", "battery_marginal"))
+allow("3.24", "$0.91", "derived",
       expr=("diff", J(TSS, "current_figures_usd", "battery_marginal_save"),
             _SINGLE_PASS_MID))
 for _fig in ("6.054 kWh", "6.056 kWh"):
@@ -1054,7 +1062,7 @@ for _fig in ("6.054 kWh", "6.056 kWh"):
                  "steady-state iteration the passage describes replaced it")
 allow("3.24", "0.01 kWh", "constant", file="analysis/tou_structure_stress.py",
       text="STEADY_STATE_TOL_KWH = 0.01\n")
-for _fig in ("731.8 kWh", "6,508 kWh", "459 kWh"):
+for _fig in ("648.5 kWh", "6,493 kWh", "557 kWh"):
     allow("3.24", _fig, "private_only",
           reason="import or export summed over one clock window of the "
                  "measured year; needs the interval export, which is not tracked")
@@ -1067,20 +1075,21 @@ _SURPLUS_GAP = ("diff", J(*_SURPLUS_POINT, "old_averaged_slope_prediction"),
 _RECONSTRUCTED = J(UR, "calibration", "production_reconstruction", "gross_production_kwh")
 _METER_DERIVED = J(MCV, "production_profile", "reconciliation_enphase_meter_record",
                    "derived_kwh_non_dst_days")
-allow("3.25", "13,100 kWh", "other_artifact", ref=J(BR, "detection", "ev_kwh_expected"))
-for _fig, _slope in (("0.55%", "soil_slope_loss_pre"), ("1.04%", "soil_slope_surplus_mid"),
-                     ("0.73%", "soil_slope_loss_mid")):
+allow("3.25", "13,706 kWh", "other_artifact", ref=J(BR, "detection", "ev_kwh_total"))
+for _fig, _slope in (("0.66%", "soil_slope_loss_pre"), ("0.79%", "soil_slope_loss_mid")):
     allow("3.25", _fig, "derived",
           expr=("product", J(UR, "calibration", _slope), _LOSS_B, K("100")))
+allow("3.25", "86%", "derived",
+      expr=("pct", ("diff", J(BR, "detection", "ev_kwh_total"),
+                    J(BDP, "post_behavior", "kwh_moved")),
+            J(BR, "detection", "ev_kwh_total")))
 allow("3.25", "29,866 kWh", "private_only",
       reason="annual sum of the raw SAM 8760 hourly column; the SAM export is "
              "not tracked")
-allow("3.25", "16,459.2 kWh", "other_artifact", ref=_METER_DERIVED)
-allow("3.25", "0.4%", "derived",
-      expr=("pct", ("diff", _RECONSTRUCTED, _METER_DERIVED), _METER_DERIVED))
-allow("3.25", "70.5 kWh", "other_artifact",
+allow("3.25", "16,591.9 kWh", "other_artifact", ref=_METER_DERIVED)
+allow("3.25", "24.6 kWh", "other_artifact",
       ref=J(BDP, "post_behavior_channels", "kwh_met_by_recorded_export"))
-for _fig in ("5.8 yr", "5.1 yr", "$7,474", "$7,510", "$4,318", "$4,359"):
+for _fig in ("6.9 yr", "$7,474", "$7,510", "$4,318", "$4,359"):
     allow("3.25", _fig, "lineage",
           reason="Monte Carlo output at the resolution of issue #60; the passage "
                  "calls these historical effect sizes")
@@ -1090,8 +1099,7 @@ for _fig in ("0.0761 yr", "$7,496", "$4,357", "0.0789 yr"):
                  "#107; the passage calls them recorded historical figures")
 allow("3.25", "+0.28%", "constant", file="analysis/uncertainty_propagation.py",
       text="2M-draw simulation, a +0.28% mean bias across the Monte Carlo's own")
-allow("3.25", "$2.18", "derived", expr=_SURPLUS_GAP)
-allow("3.25", "0.09%", "derived", expr=("pct", _SURPLUS_GAP, J(*_SURPLUS_POINT, "real")))
+allow("3.25", "$0.58", "derived", expr=_SURPLUS_GAP)
 for _fig, _end in (("$12.5", "low"), ("$17", "high")):
     # "$12.5-17k": the bounds are printed in thousands of dollars.
     allow("3.25", _fig, "derived",
@@ -1139,34 +1147,32 @@ _REACHABLE_SPREAD = ("diff", J(*_QNF_RANGE, "reachable", "max_usd"),
 _TENTH_DELIVERED = ("diff", _rung(9, "delivered_kwh"), _rung(8, "delivered_kwh"))
 _TENTH_DROPPED = ("diff", _rung(9, "dropped_kwh"), _rung(8, "dropped_kwh"))
 _TENTH_CORRECTION = ("diff", _per_delivered(9), _rung(9, "marginal_usd_per_100w"))
-# The section values the tenth slice's dropped kWh at $0.4207/kWh, a figure the
+# The section values the tenth slice's dropped kWh at $0.4120/kWh, a figure the
 # sentence states and only the private interval series gives (its own entry
 # below). The three figures built on it are recomputed from that stated rate.
-_DROPPED_AT_TOU = ("product", _TENTH_DROPPED, K("0.4207"))
+_DROPPED_AT_TOU = ("product", _TENTH_DROPPED, K("0.4120"))
 
 allow("3.28", "$0.375", "derived", expr=CALL("hour_weighted_all_in_rate", *_RATE_FILES))
-allow("3.28", "76%", "derived",
-      expr=("pct", J(QNF, "pricing", "method_a_price_map", "avoided_import_usd"),
-            J(QNF, "pricing", "method_a_price_map", "total_usd")))
-allow("3.28", "2.18%", "derived",
+allow("3.28", "2.51%", "derived",
       expr=("pct", _rung(9, "dropped_kwh"), _rung(9, "requested_kwh")))
-allow("3.28", "7.41%", "derived",
+allow("3.28", "8.96%", "derived",
       expr=("product", ("diff", K("1"), _rung(9, "marginal_delivery_ratio")), K("100")))
-allow("3.28", "$23.13", "derived", expr=_TENTH_CORRECTION)
-allow("3.28", "$33.60", "derived", expr=_REACHABLE_SPREAD)
-allow("3.28", "811.10 kWh", "derived", expr=_TENTH_DELIVERED)
-allow("3.28", "$0.3564", "derived",
+allow("3.28", "$27.90", "derived", expr=_TENTH_CORRECTION)
+allow("3.28", "$311.34", "derived", expr=_per_delivered(9))
+allow("3.28", "71%", "derived", expr=("pct", _TENTH_CORRECTION, _REACHABLE_SPREAD))
+allow("3.28", "$39.35", "derived", expr=_REACHABLE_SPREAD)
+allow("3.28", "797.49 kWh", "derived", expr=_TENTH_DELIVERED)
+allow("3.28", "$0.3554", "derived",
       expr=("ratio", _rung(9, "marginal_usd_per_100w"), _TENTH_DELIVERED))
-allow("3.28", "64.90 kWh", "derived", expr=_TENTH_DROPPED)
-allow("3.28", "$27.30", "derived", expr=_DROPPED_AT_TOU)
-allow("3.28", "$316.36", "derived",
+allow("3.28", "78.51 kWh", "derived", expr=_TENTH_DROPPED)
+allow("3.28", "$32.35", "derived", expr=_DROPPED_AT_TOU)
+allow("3.28", "$315.79", "derived",
       expr=("sum", _rung(9, "marginal_usd_per_100w"), _DROPPED_AT_TOU))
-allow("3.28", "81%", "derived", expr=("pct", _DROPPED_AT_TOU, _REACHABLE_SPREAD))
-allow("3.28", "$322.69", "derived", expr=_per_delivered(0))
-allow("3.28", "$309.55", "derived", expr=_per_delivered(11))
-allow("3.28", "$10.50", "derived", expr=("diff", _per_delivered(0), _per_delivered(9)))
-allow("3.28", "$13.14", "derived", expr=("diff", _per_delivered(0), _per_delivered(11)))
-allow("3.28", "$73.69", "derived",
+allow("3.28", "$322.82", "derived", expr=_per_delivered(0))
+allow("3.28", "$306.69", "derived", expr=_per_delivered(11))
+allow("3.28", "$11.49", "derived", expr=("diff", _per_delivered(0), _per_delivered(9)))
+allow("3.28", "$16.13", "derived", expr=("diff", _per_delivered(0), _per_delivered(11)))
+allow("3.28", "$85.41", "derived",
       expr=("diff", J(*_QNF_RANGE, "full_ladder", "max_usd"),
             J(*_QNF_RANGE, "full_ladder", "min_usd")))
 # Figures that need the 15-minute meter series, which the artifact does not
@@ -1174,44 +1180,46 @@ allow("3.28", "$73.69", "derived",
 # section names them, in one passage, as computed from the interval series and
 # not stored in the artifact; the case below holds that passage to this list.
 for _fig, _what in (
-        ("43.1%", "share of the year's 15-minute intervals whose metered import is below "
-                  "the per-interval kWh that the 1,030 W floor asks to remove"),
-        ("52.7%", "share of the year's 15-minute intervals whose metered import is below "
+        ("42.0%", "share of the year's 15-minute intervals whose metered import is below "
+                  "the per-interval kWh that the floor asks to remove"),
+        ("56.0%", "share of the year's 15-minute intervals whose metered import is below "
                   "the per-interval kWh that the 1,200 W rung asks to remove"),
-        ("$0.4207", "import price of the tenth slice's dropped kWh, weighted by the dropped "
+        ("$0.4120", "import price of the tenth slice's dropped kWh, weighted by the dropped "
                     "kWh of each interval's own season and period"),
         ("$0.3947", "first rung's marginal reduce_from_import dollars at the flat price map "
                     "over its marginal reduce_from_import kWh"),
-        ("$0.3883", "tenth rung's marginal reduce_from_import dollars at the flat price map "
+        ("$0.3884", "tenth rung's marginal reduce_from_import dollars at the flat price map "
                     "over its marginal reduce_from_import kWh"),
-        ("$0.2740", "first rung's marginal leftover dollars at the flat price map over its "
+        ("$0.2738", "first rung's marginal leftover dollars at the flat price map over its "
                     "marginal leftover kWh"),
-        ("$0.2892", "tenth rung's marginal leftover dollars at the flat price map over its "
+        ("$0.2900", "tenth rung's marginal leftover dollars at the flat price map over its "
                     "marginal leftover kWh"),
-        ("27.17%", "leftover share of the first rung's marginal delivered kWh"),
-        ("33.44%", "leftover share of the tenth rung's marginal delivered kWh"),
-        ("38.73%", "leftover share of the twelfth rung's marginal delivered kWh"),
-        ("$317.00", "first rung's marginal dollars at the flat price map per 876 delivered kWh"),
-        ("$311.12", "tenth rung's marginal dollars at the flat price map per 876 delivered kWh"),
-        ("$5.88", "the first rung's flat-map rate per delivered 100 W less the tenth rung's"),
-        ("$316.56", "tenth rung's flat-map channel rates at the first rung's leftover share, "
+        ("27.09%", "leftover share of the first rung's marginal delivered kWh"),
+        ("34.10%", "leftover share of the tenth rung's marginal delivered kWh"),
+        ("40.35%", "leftover share of the twelfth rung's marginal delivered kWh"),
+        ("$317.04", "first rung's marginal dollars at the flat price map per 876 delivered kWh"),
+        ("$310.85", "tenth rung's marginal dollars at the flat price map per 876 delivered kWh"),
+        ("$6.19", "the first rung's flat-map rate per delivered 100 W less the tenth rung's"),
+        ("$316.89", "tenth rung's flat-map channel rates at the first rung's leftover share, "
                     "per 876 delivered kWh"),
-        ("$0.45", "the first rung's flat-map rate per delivered 100 W less the tenth rung's "
-                  "rate at the first rung's leftover share")):
+        ("27.9%", "share of the year's 15-minute intervals whose metered import is below "
+                  "the per-interval kWh that the first 100 W rung asks to remove"),
+        ("69%", "first rung's marginal export-channel rate over its marginal "
+                "import-channel rate at the flat price map")):
     allow("3.28", _fig, "private_only",
           reason=f"{_what}; _split_floor's per-interval channels over the private "
                  "15-minute meter series, which data/quiet_night_floor.json does not carry")
-# Four more figures of that kind match a number of the artifact by coincidence
-# and so pass the scan with no entry: "28.0%" (the interval share under the
-# first rung), "69%" and "74%" (the export channel's rate over the import
-# channel's, at the first and tenth rung) and "92%" (the composition share of
-# the flat-map residual at the first rung's fixed channel shares). An entry for
-# a figure the pool matches is refused as stale. The delivery "69%" and the
-# cost-share "74%" are pinned below.
-_QNF_PRIVATE_BY_COINCIDENCE = ("28.0%", "69%", "74%", "92%")
-# Three figures are recomputed above from the stated $0.4207, which is itself
+# Three more figures of that kind match a number of the artifact by coincidence
+# and so pass the scan with no entry: "75%" (the export channel's rate over the
+# import channel's at the tenth rung), "98%" (the composition share of the
+# flat-map residual at the first rung's fixed channel shares) and "$0.15" (the
+# first rung's flat-map rate per delivered 100 W less the tenth rung's rate at
+# the first rung's leftover share). An entry for a figure the pool matches is
+# refused as stale. The delivery share and the cost-share "74%" are pinned below.
+_QNF_PRIVATE_BY_COINCIDENCE = ("75%", "98%", "$0.15")
+# Three figures are recomputed above from the stated $0.4120, which is itself
 # private_only, so the public artifact alone does not give them either.
-_QNF_BUILT_ON_PRIVATE = ("$27.30", "$316.36", "81%")
+_QNF_BUILT_ON_PRIVATE = ("$32.35", "$315.79", "82%")
 _QNF_PRIVATE_PASSAGE = ("Some figures in the rest of this section are computed from the "
                         "private 15-minute interval")
 _QNF_PRIVATE_PASSAGE_END = "comes from the artifact's per-rung fields."
@@ -1234,33 +1242,37 @@ _WEEKEND = ("data/extended_results.json", "weekend_sop")
 _GROSS = (LP, "crossover", "gross")
 _RECOVERY = (LP, "gross_recovery")
 _WH = (AEE, "water_heater_conversion")
+# The day the lifetime record runs through, read from the artifact: the prose
+# states each margin "on" that day.
+_LP_THROUGH = json.loads((ROOT / LP).read_text())["gross_recovery"]["data_through"]
+assert re.fullmatch(r"\d{4}-\d\d-\d\d", _LP_THROUGH), _LP_THROUGH
 
 pin("weekend-half-shift", "3.14", r"half-shift (\$[\d,.]+)/yr, full shift",
     expr=J(*_WEEKEND, "value_if_half_shifts_yr"))
 pin("weekend-full-shift", "3.14", r"half-shift \$[\d,.]+/yr, full shift (\$[\d,.]+)/yr",
     expr=J(*_WEEKEND, "value_if_all_shifts_yr"))
 # The configured case, which both passages name as one case among the stored ones.
-pin("lifetime-cumulative-3.11", "3.11-lifetime", r"stands at (\$[\d,]+) on 2026-07-23",
+pin("lifetime-cumulative-3.11", "3.11-lifetime", rf"stands at (\$[\d,]+) on {_LP_THROUGH}",
     expr=J(*_GROSS, "cumulative_usd"))
 pin("lifetime-margin-3.11", "3.11-lifetime",
-    r"stands at \$[\d,]+ on 2026-07-23, a margin of (\$[\d,]+)\.",
+    rf"stands at \$[\d,]+ on {_LP_THROUGH}, a margin of (\$[\d,]+)\.",
     expr=J(*_GROSS, "margin_usd"))
 pin("lifetime-gross-date-3.11", "3.11-lifetime",
     r"one of the six: it crosses on (\d{4}-\d\d-\d\d) and stands",
     text=J(*_GROSS, "date"))
 pin("lifetime-cumulative-3.12", "3.12", r"cumulative value is (\$[\d,]+) against the",
     expr=J(*_GROSS, "cumulative_usd"))
-pin("lifetime-margin-3.12", "3.12", r"holds a margin of (\$[\d,]+) on 2026-07-23",
+pin("lifetime-margin-3.12", "3.12", rf"holds a margin of (\$[\d,]+) on {_LP_THROUGH}",
     expr=J(*_GROSS, "margin_usd"))
 pin("lifetime-gross-date-3.12", "3.12",
     r"that case crosses on (\d{4}-\d\d-\d\d) and holds", text=J(*_GROSS, "date"))
 # The result: the range of margins and of crossing dates over every stored case.
 for _sid, _margins, _dates in (
         ("3.11-lifetime",
-         r"the margin on 2026-07-23 ranges from {low} to {high} and the",
+         r"the margin on " + _LP_THROUGH + r" ranges from {low} to {high} and the",
          r"crossing date ranges from {low} to {high} \(`gross_recovery`"),
         ("3.12",
-         r"the margin on 2026-07-23 runs from {low} to {high} \(`margin_usd_min`",
+         r"the margin on " + _LP_THROUGH + r" runs from {low} to {high} \(`margin_usd_min`",
          r"date runs from {low} to {high} \(`crossing_date_earliest`")):
     _usd, _any_usd = r"(\$[\d,]+)", r"\$[\d,]+"
     _day, _any_day = r"(\d{4}-\d\d-\d\d)", r"\d{4}-\d\d-\d\d"
@@ -1306,7 +1318,7 @@ pin("water-heater-payback", "3.29",
     r"central-install \(\$4,200\) payback \*\*([\d.]+ yr)\*\*",
     expr=J(*_WH, "payback", "central_3.88", "central_install", "payback_years"))
 pin("high-dryer-payback", "3.29",
-    r"At the 19\.5%-share basis: net savings \$[\d,.]+/yr, central payback ([\d.]+ yr)",
+    r"At the 11\.1%-share basis: net savings \$[\d,.]+/yr, central payback ([\d.]+ yr)",
     expr=J(*_WH, "water_heater_share_sensitivity", "scenarios",
            "if_dryer_present_at_benchmark_high", "payback", "central_install",
            "payback_years"))
@@ -1344,6 +1356,16 @@ for _pid, _fragment_324, _column in (
 # and the sentence states the discharged one.
 pin("optimum-discharged-kwh", "3.23", r"cycles/day, ([\d,.]+ kWh) discharged\) is close",
     expr=J(PFD, "lp_info", "discharge_kwh_total"))
+
+
+# 3.25: three derived figures that a number of the section's own artifact also
+# rounds to, so an ALLOW entry is refused; each is bound to its derivation.
+pin("soiling-surplus-slope-share", "3.25", r"roughly 0\.66–(1\.00%) at the top",
+    expr=("product", J(UR, "calibration", "soil_slope_surplus_mid"), _LOSS_B, K("100")))
+pin("reconstruction-gap-share", "3.25", r"16,631\.7 kWh/yr, (0\.2%) from the validated",
+    expr=("pct", ("diff", _RECONSTRUCTED, _METER_DERIVED), _METER_DERIVED))
+pin("surplus-slope-gap-share", "3.25", r"values \(about (0\.03%)\)",
+    expr=("pct", _SURPLUS_GAP, J(*_SURPLUS_POINT, "real")))
 
 
 # 3.28: figures that the scan also matches by coincidence (a night count of 69
@@ -1601,20 +1623,34 @@ def _mutated(old, new, count=1):
     return Tree(doc=text.replace(old, new))
 
 
+def _printed(expr, decimals=0, shift=0):
+    """An artifact value as the prose prints it: magnitude, thousands separators,
+    `decimals` places. `shift` moves the value first, for a stale variant."""
+    value = abs(Tree().evaluate(expr)) + Decimal(str(shift))
+    return f"{value.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP):,}"
+
+
 def case_the_stale_weekend_shift_figure_is_reported():
-    problems, _ = check(_mutated("half-shift $415/yr", "half-shift $387/yr"), {"3.14"})
-    assert "pin:weekend-half-shift" in _ids(problems), _report(problems)
-    problems, _ = check(_mutated("full shift $829/yr", "full shift $772/yr"), {"3.14"})
-    assert "pin:weekend-full-shift" in _ids(problems), _report(problems)
-    return "$415 -> $387 and $829 -> $772 in the weekend-shift sentence each fail their pin"
+    half, full = (J(*_WEEKEND, "value_if_half_shifts_yr"), J(*_WEEKEND, "value_if_all_shifts_yr"))
+    said = []
+    for label, ref, pid in (("half-shift", half, "weekend-half-shift"),
+                            ("full shift", full, "weekend-full-shift")):
+        old, new = f"{label} ${_printed(ref)}/yr", f"{label} ${_printed(ref, shift=-28)}/yr"
+        problems, _ = check(_mutated(old, new), {"3.14"})
+        assert f"pin:{pid}" in _ids(problems), _report(problems)
+        said.append(f"{old} -> {new}")
+    return f"{' and '.join(said)} in the weekend-shift sentence each fail their pin"
 
 
 def case_the_stale_gap_share_is_reported():
-    problems, _ = check(_mutated("about 16.9% of the gap", "about 16.8% of the gap"), {"3.27"})
+    share = ("pct", J(RV, "generation_tou_window_effect"), _VINTAGE_GAP)
+    now, stale = f"{_printed(share, 1)}%", f"{_printed(share, 1, shift=-0.1)}%"
+    assert ("3.27", now) in ALLOW, now
+    problems, _ = check(_mutated(f"about {now} of the gap", f"about {stale} of the gap"), {"3.27"})
     ids = _ids(problems)
     assert "pin:vintage-gap-share-tou-window" in ids, _report(problems)
-    assert "unmatched:3.27:16.8%" in ids and "stale-allow:3.27:16.9%" in ids, _report(problems)
-    return "16.9% -> 16.8% fails its pin, is reported unmatched, and leaves a stale ALLOW entry"
+    assert f"unmatched:3.27:{stale}" in ids and f"stale-allow:3.27:{now}" in ids, _report(problems)
+    return f"{now} -> {stale} fails its pin, is reported unmatched, and leaves a stale ALLOW entry"
 
 
 def case_both_bounds_of_a_range_and_the_sign_are_extracted():
@@ -1647,32 +1683,59 @@ def case_both_bounds_of_a_range_and_the_sign_are_extracted():
 
 
 def case_a_stale_range_bound_and_a_stale_cents_figure_are_reported():
-    old = "4.2 to 8.3 years on this value"
-    for new, stale in (("4.1 to 8.3 years on this value", "4.1 years"),
-                       ("4.2 to 8.4 years on this value", "8.4 years")):
+    ladder = json.loads(Tree().text(MCV))["payback_sensitivity"]["ladder"]
+    low, high = (J(MCV, "payback_sensitivity", "ladder", i, "simple_payback_years")
+                 for i in (0, len(ladder) - 1))
+    lo, hi = _printed(low, 1), _printed(high, 1)
+    lo_stale, hi_stale = _printed(low, 1, shift=0.1), _printed(high, 1, shift=0.1)
+    old = f"{lo} to {hi} years on this value"
+    for new, stale in ((f"{lo_stale} to {hi} years on this value", f"{lo_stale} years"),
+                       (f"{lo} to {hi_stale} years on this value", f"{hi_stale} years")):
         problems, _ = check(_mutated(old, new), {"3.31"})
         assert f"unmatched:3.31:{stale}" in _ids(problems), _report(problems)
-    problems, _ = check(_mutated("29.39¢ per added", "29.93¢ per added"), {"3.31"})
-    assert "unmatched:3.31:29.93¢" in _ids(problems), _report(problems)
-    problems, _ = check(_mutated("rates of\n51–87¢ outside", "rates of\n15–87¢ outside"),
+    cents = re.search(r"(\d+\.\d\d)¢ per added", Tree().document()).group(1)
+    swapped = cents[:-2] + cents[-1] + cents[-2]
+    assert swapped != cents, cents
+    problems, _ = check(_mutated(f"{cents}¢ per added", f"{swapped}¢ per added"), {"3.31"})
+    assert f"unmatched:3.31:{swapped}¢" in _ids(problems), _report(problems)
+    # A wrong left bound that no number of the section's artifact rounds to (a
+    # leaf x 100 can state a cents figure, so the candidate is checked first).
+    pool = SECTIONS[[s["id"] for s in SECTIONS].index("3.13")]["artifacts"]
+    wrong = next(n for n in range(11, 50)
+                 if not Tree().in_pool(pool, Decimal(n), 0, True))
+    problems, _ = check(_mutated("rates of\n51–87¢ outside", f"rates of\n{wrong}–87¢ outside"),
                         {"3.13"})
-    assert {"unmatched:3.13:15¢", "stale-allow:3.13:51¢"} <= _ids(problems), _report(problems)
-    return ("4.2 -> 4.1 on the left and 8.3 -> 8.4 on the right of the payback range, "
-            "29.39¢ -> 29.93¢, and 51¢ -> 15¢ on the left of a cents range are each reported")
+    assert {f"unmatched:3.13:{wrong}¢", "stale-allow:3.13:51¢"} <= _ids(problems), (
+        _report(problems))
+    return (f"{lo} -> {lo_stale} on the left and {hi} -> {hi_stale} on the right of the "
+            f"payback range, {cents}¢ -> {swapped}¢, and 51¢ -> {wrong}¢ on the left of a cents "
+            f"range are each reported")
 
 
 def case_a_flipped_sign_is_reported():
+    clean = _printed(J(RV, "generation_clean_tou_effect"), 2)
+    restart = _printed(J(RV, "delivery_pcia_restart_artifact_usd"), 2)
+    assert Tree().number(J(RV, "generation_clean_tou_effect")) < 0
+    assert Tree().number(J(RV, "delivery_pcia_restart_artifact_usd")) > 0
+    eight = re.search(r"\+\$([\d.]+) from the 8¢ figure", Tree().document()).group(1)
     for old, new, section, stale in (
-            ("(**-$290.53**)", "(**+$290.53**)", "3.27", "+$290.53"),
-            ("(**+$17.41**,", "(**-$17.41**,", "3.27", "-$17.41"),
-            ("+$17.25 from the 8¢ figure", "−$17.25 from the 8¢ figure", "3.18", "−$17.25"),
+            (f"(**-${clean}**)", f"(**+${clean}**)", "3.27", f"+${clean}"),
+            (f"(**+${restart}**,", f"(**-${restart}**,", "3.27", f"-${restart}"),
+            (f"+${eight} from the 8¢ figure", f"−${eight} from the 8¢ figure", "3.18",
+             f"−${eight}"),
             ("(+54.53 kWh,", "(-54.53 kWh,", "3.19", "-54.53 kWh")):
         problems, _ = check(_mutated(old, new), {section})
         assert f"unmatched:{section}:{stale}" in _ids(problems), _report(problems)
     problems, _ = check(_mutated("starts\nat -0.75 kWh interval net", "starts\nat +0.75 kWh interval net"),
                         {"3.29"})
-    assert {"unmatched:3.29:+0.75 kWh", "stale-allow:3.29:-0.75 kWh"} <= _ids(problems), (
-        _report(problems))
+    # The flipped figure leaves the constant's entry stale. It is also reported
+    # unmatched, unless the section's artifacts state a positive number that
+    # rounds to it; then the scan accepts the positive figure from that number,
+    # and the entry's own sign rule is what rejects it (checked below).
+    assert "stale-allow:3.29:-0.75 kWh" in _ids(problems), _report(problems)
+    pool = SECTIONS[[s["id"] for s in SECTIONS].index("3.29")]["artifacts"]
+    assert ("unmatched:3.29:+0.75 kWh" in _ids(problems)) != Tree().in_pool(
+        pool, Decimal("0.75"), 2, False, "+"), _report(problems)
     n = 0
     for p in PINS:
         if p["expr"] is None:
@@ -1698,7 +1761,9 @@ def case_a_flipped_sign_is_reported():
     problems, _ = check(Tree(files={_IB: _json.dumps(doc)}), {"12-cross-check"})
     assert "pin:irreducible-worst-residual" in _ids(problems), _report(problems)
     n += 1
-    for figure, wrong in (("-$1,619.16", True), ("+$1,619.16", False), ("$1,619.16", False)):
+    gap = _printed(_VINTAGE_GAP, 2)
+    assert Tree().evaluate(_VINTAGE_GAP) > 0
+    for figure, wrong in ((f"-${gap}", True), (f"+${gap}", False), (f"${gap}", False)):
         got = _check_entry(Tree(), "3.27", figure, {"kind": "derived", "expr": _VINTAGE_GAP})
         assert bool(got) == wrong, (figure, got)
     got = _check_entry(Tree(), "3.14", "-$150", ALLOW[("3.14", "$150")])
@@ -1757,13 +1822,14 @@ def case_every_pin_reports_a_changed_figure():
 def case_a_figure_of_the_wrong_row_or_key_is_reported():
     """Two figures the scan accepts from the wrong place in the right artifact.
     data/gas_bill_summary.csv: December 2025 has baseline 2.02136, January 2026
-    has 2.00635. data/perfect_foresight_dispatch.json: charge_kwh_total is
-    5,490.49 and discharge_kwh_total is 4,941.44. Each wrong value is a number
+    has 2.00635. data/perfect_foresight_dispatch.json stores charge_kwh_total
+    beside discharge_kwh_total, and the two differ. Each wrong value is a number
     of the section's artifact, so only its pin reports it."""
     assert Tree().leaf(C(_GAS_SUMMARY, "baseline_rate", file_month="dec 2025")) == "2.02136"
     assert Tree().leaf(C(_GAS_SUMMARY, "baseline_rate", file_month="jan 2026")) == "2.00635"
-    assert Tree().leaf(J(PFD, "lp_info", "charge_kwh_total")) == 5490.49
-    assert Tree().leaf(J(PFD, "lp_info", "discharge_kwh_total")) == 4941.44
+    charged = _printed(J(PFD, "lp_info", "charge_kwh_total"), 2)
+    discharged = _printed(J(PFD, "lp_info", "discharge_kwh_total"), 2)
+    assert charged != discharged, (charged, discharged)
     for old, new, section, pid in (
             ("baseline $2.00635/therm,", "baseline $2.02136/therm,", "2.7",
              "gas-summary-january-baseline"),
@@ -1773,7 +1839,8 @@ def case_a_figure_of_the_wrong_row_or_key_is_reported():
              "gas-summary-january-therms"),
             ("Jan 2026: 72 therms, $203.25,", "Jan 2026: 72 therms, $170.88,", "2.7",
              "gas-summary-january-total"),
-            ("4,941.44 kWh discharged) is close", "5,490.49 kWh discharged) is close", "3.23",
+            (f"{discharged} kWh discharged) is close", f"{charged} kWh discharged) is close",
+             "3.23",
              "optimum-discharged-kwh")):
         problems, _ = check(_mutated(old, new), {section})
         assert _ids(problems) == {f"pin:{pid}"}, (old, new, _report(problems))
@@ -1792,17 +1859,18 @@ def _quiet_night_passage_problems(text):
     start = flat.index(_QNF_PRIVATE_PASSAGE)
     end = flat.find(_QNF_PRIVATE_PASSAGE_END, start)
     if end < 0:
-        return ["the passage no longer sets the artifact-derived 69% apart at its end"]
+        return ["the passage no longer sets the artifact-derived share apart at its end"]
     passage = flat[start:end]
     problems = []
     if "not stored in `data/quiet_night_floor.json`" not in passage:
         problems.append("the passage does not say the figures are not stored in the artifact")
     listed = sorted(f.text for f in figures(passage))
     private = [f for (s, f), e in ALLOW.items() if s == "3.28" and e["kind"] == "private_only"]
-    # The last sentence of the passage sets the artifact-derived 69% apart, so
-    # "69%" stands twice: once as the private channel ratio, once as that contrast.
+    # The last sentence of the passage sets the artifact-derived delivery share
+    # apart, so that share stands in the passage beside the private figures.
+    delivery = f"{_printed(_DELIVERY_SHARE)}%"
     want = sorted(private + list(_QNF_PRIVATE_BY_COINCIDENCE) + list(_QNF_BUILT_ON_PRIVATE)
-                  + ["69%"])
+                  + [delivery])
     if listed != want:
         problems.append(f"the passage lists {listed}; the private figures are {want}")
     if "directly measurable" in flat:
@@ -1814,19 +1882,20 @@ def _quiet_night_passage_problems(text):
 def case_the_quiet_night_section_names_its_private_figures():
     """Section 3.28 says, in one passage, which of its figures come from the
     private interval series and are not stored in the artifact. The passage
-    must list every private_only figure of the section (15), the four that
+    must list every private_only figure of the section (16), the three that
     match an artifact number by coincidence, and the three built on the private
-    $0.4207: 22 figures. It may list no figure that the artifact gives."""
+    price of the dropped kWh: 22 figures. It may list no figure that the artifact
+    gives."""
     text = Tree().document()
     problems = _quiet_night_passage_problems(text)
     assert not problems, "\n      ".join(problems)
     private = [f for (s, f), e in ALLOW.items() if s == "3.28" and e["kind"] == "private_only"]
     total = len(private) + len(_QNF_PRIVATE_BY_COINCIDENCE) + len(_QNF_BUILT_ON_PRIVATE)
-    assert (len(private), total) == (15, 22), (len(private), total)
-    mutants = (("$0.3947, $0.3883, $0.2740 and $0.2892 per kWh",
-                "$0.3947, $0.3883 and $0.2740 per kWh"),
-               ("residuals $5.88 and $0.45;", "residuals $5.88;"),
-               ("(43.1%, 52.7% and 28.0%)", "(43.1%, 52.7%, 28.0% and 7.41%)"),
+    assert (len(private), total) == (16, 22), (len(private), total)
+    mutants = (("$0.3947, $0.3884, $0.2738 and $0.2900 per kWh",
+                "$0.3947, $0.3884 and $0.2738 per kWh"),
+               ("residuals $6.19 and $0.15;", "residuals $6.19;"),
+               ("(42.0%, 56.0% and 27.9%)", "(42.0%, 56.0%, 27.9% and 8.96%)"),
                ("and are not stored in `data/quiet_night_floor.json`, so", "so"),
                ("interval series gives the two rates (the prices are public, the per-channel "
                 "kWh are not)", "two rates are directly measurable"))
@@ -1838,7 +1907,8 @@ def case_the_quiet_night_section_names_its_private_figures():
             f"the passage check passed with {old!r} changed to {new!r}")
     return (f"the 3.28 passage names all {total} figures that need the private interval "
             f"series ({len(private)} private_only, {len(_QNF_PRIVATE_BY_COINCIDENCE)} matched "
-            f"by coincidence, {len(_QNF_BUILT_ON_PRIVATE)} built on the private $0.4207) and "
+            f"by coincidence, {len(_QNF_BUILT_ON_PRIVATE)} built on the private price of the "
+            f"dropped kWh) and "
             f"no other; {len(mutants)} mutants fail")
 
 
@@ -1926,8 +1996,8 @@ def case_a_floor_and_a_literal_operand_are_checked():
     assert "floor:3.22:$1,000" in _ids(problems), _report(problems)
     smallest = _smallest_cross_checked_battery_saving(Tree())
     raised = f"${int(smallest) + 1:,}"
-    problems, _ = check(_mutated("$1.91 against $1,000+ savings",
-                                 f"$1.91 against {raised}+ savings"), {"3.22"})
+    problems, _ = check(_mutated("$0.91 against $1,000+ savings",
+                                 f"$0.91 against {raised}+ savings"), {"3.22"})
     assert {f"unmatched:3.22:{raised}", "stale-allow:3.22:$1,000"} <= _ids(problems), (
         _report(problems))
     got = _check_entry(Tree(), "3.22", raised, ALLOW[("3.22", "$1,000")])

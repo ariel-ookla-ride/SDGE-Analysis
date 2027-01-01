@@ -73,9 +73,11 @@ Absolute model dollars run high vs the audited bills. The audited actual and
 its window are DERIVED at run time from the committed
 data/electric_bill_summary.csv (actual_billed_from_summary): the sum of
 current_charges over its bill periods, the first period's start and the last
-period's end. For the committed file that is 13 periods, 2025-06-27 through
-2026-06-26, $3,282.22 -> $3,282: a DIFFERENT 365-day window from this model's
-(the 365 days before WINDOW_END). baseline.actual_billed_window records it.
+period's end. For the committed file that is 12 periods summing to
+$3,964.13 -> $3,964, over the SAME 365 days as this model's window
+(model_window.START through model_window.END). baseline.actual_billed_window
+records the audit's window and whether it equals the model's
+(same_window_as_model), compared at run time and never assumed.
 The run fails closed if the file is missing, malformed or not contiguous, or
 if the derived amount is not ACTUAL_BILLED_EXPECTED.
 Use the DELTAS, which are driven by correctly-priced on-peak arbitrage.
@@ -111,9 +113,14 @@ import numpy as np
 import pandas as pd
 
 import household as hh
+import model_window as MW
 
 CSV = "usage.csv"  # SDG&E Green Button 15-min (skiprows=13)
-WINDOW_END = dt.datetime(2026, 7, 24)   # analysis year = the 365 days before this
+# The model window is set in ONE place, analysis/model_window.py. This script
+# writes the published authority, data/behavior_rebuild.json key `window`,
+# from the frame that window selects.
+WINDOW_START = MW.START_DT        # first interval of the analysis year
+WINDOW_END = MW.END_EXCLUSIVE_DT  # exclusive: the analysis year is dt < this
 
 # ---- rates: identical to billing_model_nem.py (actual bills, 6/1/2026) ----
 import rates as R                                          # canonical module
@@ -126,7 +133,7 @@ retail = energy  # netted energy rate (NBC applied on positive physical interval
 # pin the derived amount is checked against, so a changed summary stops the run
 # instead of moving a figure the report quotes.
 BILL_SUMMARY_CSV = "electric_bill_summary.csv"      # committed under data/
-ACTUAL_BILLED_EXPECTED = 3282
+ACTUAL_BILLED_EXPECTED = 3964
 
 
 def actual_billed_from_summary(path=None, expected=ACTUAL_BILLED_EXPECTED):
@@ -325,15 +332,32 @@ ETA = np.sqrt(0.90)    # one-way efficiency (90% round-trip)
 BATT_CHARGE_KW = 5.0
 
 
-def load():
-    df = pd.read_csv(CSV, skiprows=13)
+def load(csv=None, start=None, end=None):
+    """The model-window frame every consumer reads. With no argument it reads
+    CSV and selects the model window (analysis/model_window.py).
+
+    `csv`, `start` and `end` (both dates inclusive) exist for ONE kind of
+    caller: a study that is a record of its own period and reads its own
+    dedicated export (analysis/dsgs_vpp_backtest.py). Such a caller passes all
+    three; the same coverage check runs against the dates it names."""
+    if (csv, start, end) != (None, None, None) and None in (csv, start, end):
+        raise SystemExit("behavior_rebuild.load: pass csv, start and end "
+                         "together (a study's own input and its own window), "
+                         "or none of them (the model window)")
+    first_day = MW.START if start is None else start
+    last_day = MW.END if end is None else end
+    if start is None:
+        window_start, window_end = WINDOW_START, WINDOW_END      # end exclusive
+    else:
+        window_start = pd.Timestamp(first_day)
+        window_end = pd.Timestamp(last_day) + pd.Timedelta(days=1)
+    df = pd.read_csv(CSV if csv is None else csv, skiprows=13)
     df.columns = [c.strip() for c in df.columns]
     df["dt"] = pd.to_datetime(df["Date"] + " " + df["Start Time"],
                               format="%m/%d/%Y %I:%M %p")
     for c in ["Consumption", "Generation"]:
         df[c] = pd.to_numeric(df[c])
-    end = WINDOW_END
-    df = df[(df.dt >= end - dt.timedelta(days=365)) & (df.dt < end)]
+    df = df[(df.dt >= window_start) & (df.dt < window_end)]
     df = df.sort_values("dt").reset_index(drop=True)
     # Fail closed before ANY consumer computes: this loader feeds the dispatch,
     # package, findings and carbon pipelines, and a wholly missing day silently
@@ -341,7 +365,7 @@ def load():
     # expected calendar comes from the fixed window, not from the data.
     R.validate_interval_coverage(
         zip(df.dt.dt.date, df.dt.dt.hour + df.dt.dt.minute / 60),
-        (end - dt.timedelta(days=365)).date(), (end - dt.timedelta(days=1)).date())
+        first_day, last_day)
     df["hour"] = df.dt.dt.hour + df.dt.dt.minute / 60
     # Weekend windows also apply on the eight tariff holidays; rates.off_peak_day
     # is the single source of that rule (confirmed against the bills, see

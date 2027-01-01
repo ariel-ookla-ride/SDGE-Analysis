@@ -18,6 +18,7 @@ Run from the repo root:  ./.venv/bin/python analysis/test_extra_results.py
 """
 import hashlib
 import json
+import re
 import os
 import pathlib
 import sys
@@ -46,10 +47,19 @@ def _write(path, obj):
 
 # The smallest archived shapes the provenance block reads (issue #321): the
 # fleet cross-check's stored detector figures and the three ledger amounts.
+# The record states its own period (issue #325): 12 months captured 2031-03-02.
+# _WINDOW is a detector year that ends the day before that capture, so the
+# two can be one period and the comparison cases below compare; _LATER_WINDOW
+# ends after the capture, so they cannot.
 _EV_FLEET = {"crosscheck": {"sessions_app_vs_detector": [120, 100],
                             "detector_wall_kwh": 2000,
                             "tesla_home_battery_kwh": 1800,
-                            "implied_charging_loss": 0.1}}
+                            "implied_charging_loss": 0.1},
+             "tesla_app_stats_12mo": {
+                 "source": "app stats, trailing 12 months (Mar 2030 - Feb 2031), "
+                           "captured 2031-03-02; battery-side kWh"}}
+_WINDOW = {"start": "2030-03-02", "end": "2031-03-01"}
+_LATER_WINDOW = {"start": "2030-07-01", "end": "2031-06-30"}
 _TRUEUP = {"charges": 10.10, "credits": 3.05, "net": 7.05, "ok": True}
 
 
@@ -63,15 +73,18 @@ class _SyntheticData:
     directory."""
 
     def __init__(self, archive, detector=(104, 2012.5), marginal=2380,
-                 run_detector=None, run_marginal=None):
+                 run_detector=None, run_marginal=None, window=_WINDOW):
         self.archive, self.detector, self.marginal = archive, detector, marginal
         self.run_detector, self.run_marginal = run_detector, run_marginal
+        self.window = window          # None: the detector artifact states none
 
-    @staticmethod
-    def _detection(detector):
+    def _detection(self, detector):
+        doc = {} if self.window is None else {"window": dict(self.window)}
         if isinstance(detector, dict):
-            return {"detection": detector}
-        return {"detection": {"sessions": detector[0], "ev_kwh_total": detector[1]}}
+            doc["detection"] = detector
+        else:
+            doc["detection"] = {"sessions": detector[0], "ev_kwh_total": detector[1]}
+        return doc
 
     def __enter__(self):
         self._td = tempfile.TemporaryDirectory()
@@ -522,25 +535,123 @@ def case_zero_detected_energy_gives_an_unavailable_comparison_without_dividing()
             "with the reason and no ratio; differences are still stated")
 
 
+_COMPARISON_ONLY = ("difference_current_minus_stored",
+                    "archived_record_matches_current_detector")
+
+
 @case
-def case_real_archive_records_the_detector_drift():
-    """On the committed files the comparison must equal an independent read
-    of both artifacts."""
+def case_a_detector_year_that_ends_after_the_record_was_captured_is_not_compared():
+    """Issue #325. The archived record was captured 2031-03-02. A detector year
+    ending 2031-06-30 holds 120 days the record cannot hold, so 104 sessions
+    for that year and the record's 100 are two periods: both are stated, each
+    with its period, and no difference, match flag or current-detector ratio
+    exists. The same figures on a year ending 2031-03-01 ARE compared. The
+    boundary is the capture day itself: a year ending on it compares, a year
+    ending the day after does not."""
+    archive = _archive()
+    with _SyntheticData(archive, detector=(104, 2012.5), window=_LATER_WINDOW):
+        out = er.build()
+    cmp_ = out["provenance"]["ev_fleet_detector_comparison"]
+    assert cmp_["status"] == "different_periods", cmp_
+    for absent in _COMPARISON_ONLY:
+        assert absent not in cmp_, (absent, cmp_)
+    assert cmp_["stored"] == {"sessions": 100, "wall_kwh": 2000.0}, cmp_
+    assert cmp_["current"] == {"sessions": 104, "wall_kwh": 2012.5}, cmp_
+    assert cmp_["stored_period"]["captured"] == "2031-03-02", cmp_
+    assert cmp_["stored_period"]["statement"] == \
+        archive["ev_fleet"]["tesla_app_stats_12mo"]["source"], cmp_
+    assert cmp_["current_period"] == _LATER_WINDOW, cmp_
+    assert "2031-06-30" in cmp_["reason"] and "2031-03-02" in cmp_["reason"], cmp_
+    gap = cmp_["wall_to_battery_gap"]
+    # the archived loss restated from the record's own figures: (2000-1800)/2000
+    assert gap["from_stored_detector"] == 0.1 and gap["formula_reproduces_archived_value"], gap
+    assert "from_current_detector" not in gap, gap
+    own = out["provenance"]["keys"]["ev_fleet"]["own_period"]
+    assert own == cmp_["stored_period"], own
+    assert out["ev_fleet"] == archive["ev_fleet"], "the archived record must not change"
+    words = json.dumps(cmp_).lower()
+    for claim in ("agree", "validated", "matches the", "within"):
+        assert claim not in words, (claim, "a two-period result must not imply agreement")
+
+    with _SyntheticData(archive, detector=(104, 2012.5),
+                        window={"start": "2030-03-03", "end": "2031-03-02"}):
+        on_day = er.build()["provenance"]["ev_fleet_detector_comparison"]
+    assert on_day["status"] == "available", on_day
+    assert on_day["difference_current_minus_stored"] == {"sessions": 4, "wall_kwh": 12.5}
+    with _SyntheticData(archive, detector=(104, 2012.5),
+                        window={"start": "2030-03-04", "end": "2031-03-03"}):
+        day_after = er.build()["provenance"]["ev_fleet_detector_comparison"]
+    assert day_after["status"] == "different_periods", day_after
+    return ("a detector year ending after the record's capture day gives "
+            "different_periods with both counts and no comparison; ending on the "
+            "capture day it compares (+4 sessions, +12.5 kWh)")
+
+
+@case
+def case_a_period_that_is_not_stated_is_not_compared():
+    """Neither side may be assumed to be the same year. A record with no
+    capture day, and a detector artifact with no window, each give
+    period_not_established: figures stated, nothing computed between them."""
+    no_capture = _archive()
+    no_capture["ev_fleet"]["tesla_app_stats_12mo"]["source"] = "app stats, trailing 12 months"
+    with _SyntheticData(no_capture):
+        a = er.build()["provenance"]["ev_fleet_detector_comparison"]
+    bare = _archive()
+    del bare["ev_fleet"]["tesla_app_stats_12mo"]
+    with _SyntheticData(bare):
+        b = er.build()["provenance"]["ev_fleet_detector_comparison"]
+    with _SyntheticData(_archive(), window=None):
+        c = er.build()["provenance"]["ev_fleet_detector_comparison"]
+    for cmp_, why in ((a, "capture day"), (b, "capture day"), (c, "states no window")):
+        assert cmp_["status"] == "period_not_established", cmp_
+        assert why in cmp_["reason"], cmp_
+        for absent in _COMPARISON_ONLY:
+            assert absent not in cmp_, (absent, cmp_)
+        assert "from_current_detector" not in cmp_["wall_to_battery_gap"], cmp_
+        assert cmp_["stored"]["sessions"] == 100 and cmp_["current"]["sessions"] == 104
+    assert c["current_period"] is None and a["stored_period"]["captured"] is None
+    return ("a record with no capture day and a detector artifact with no window "
+            "each give period_not_established, with no comparison")
+
+
+@case
+def case_real_archive_states_the_fleet_record_and_the_model_year_separately():
+    """On the committed files: the stored figures equal the archived record,
+    the current figures equal behavior_rebuild.json, each carries its own
+    period, and whether they are compared follows the period rule computed
+    here from the two artifacts independently of the generator."""
     br_path = ROOT / "data" / "behavior_rebuild.json"
     if not er.OUT.exists() or not br_path.exists():
         raise SkipCase("needs the committed extra_results.json and behavior_rebuild.json")
     out = json.loads(er.OUT.read_text())
-    det = json.loads(br_path.read_text())["detection"]
+    br_doc = json.loads(br_path.read_text())
+    det = br_doc["detection"]
     cross = out["ev_fleet"]["crosscheck"]
     cmp_ = out["provenance"]["ev_fleet_detector_comparison"]
     assert cmp_["stored"]["sessions"] == cross["sessions_app_vs_detector"][1]
     assert cmp_["stored"]["wall_kwh"] == cross["detector_wall_kwh"]
     assert cmp_["current"] == {"sessions": det["sessions"], "wall_kwh": det["ev_kwh_total"]}
-    diff = cmp_["difference_current_minus_stored"]
-    assert diff["sessions"] == det["sessions"] - cross["sessions_app_vs_detector"][1], diff
-    assert abs(diff["wall_kwh"] - (det["ev_kwh_total"] - cross["detector_wall_kwh"])) < 0.051, diff
-    return (f"stored {cmp_['stored']['sessions']} sessions / {cmp_['stored']['wall_kwh']:g} kWh, "
-            f"current {det['sessions']} / {det['ev_kwh_total']:g}")
+    window = {"start": br_doc["window"]["start"][:10], "end": br_doc["window"]["end"][:10]}
+    assert cmp_["current_period"] == window, cmp_
+    text = out["ev_fleet"]["tesla_app_stats_12mo"]["source"]
+    captured = re.search(r"captured (\d{4}-\d\d-\d\d)", text).group(1)
+    assert cmp_["stored_period"] == {"stated_in": "ev_fleet.tesla_app_stats_12mo.source",
+                                     "statement": text, "captured": captured}, cmp_
+    later = window["end"] > captured                    # ISO dates order as text
+    if later:
+        assert cmp_["status"] == "different_periods", cmp_
+        for absent in _COMPARISON_ONLY:
+            assert absent not in cmp_, (absent, cmp_)
+        assert "from_current_detector" not in cmp_["wall_to_battery_gap"], cmp_
+        verdict = "two periods, not compared"
+    else:
+        diff = cmp_["difference_current_minus_stored"]
+        assert diff["sessions"] == det["sessions"] - cross["sessions_app_vs_detector"][1], diff
+        assert abs(diff["wall_kwh"] - (det["ev_kwh_total"] - cross["detector_wall_kwh"])) < 0.051, diff
+        verdict = "one period, compared"
+    return (f"archived record (captured {captured}): {cmp_['stored']['sessions']} sessions / "
+            f"{cmp_['stored']['wall_kwh']:g} kWh; model year {window['start']}.."
+            f"{window['end']}: {det['sessions']} / {det['ev_kwh_total']:g}; {verdict}")
 
 
 @case

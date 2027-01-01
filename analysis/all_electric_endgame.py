@@ -22,8 +22,8 @@ separate fixed/customer charge, confirmed by the bill PDFs directly and by the r
 index.html's sentence on this agrees with both.
 
 AC2 -- remaining gas end uses. `heat_pump_conversion.isolate_heating_therms()` is reused
-unmodified: space heating (HDD-regression slope, 205 therms/yr raw) plus a non-heating floor
-(HDD-regression intercept, 137 therms/yr) sum to the metered annual total by construction (a
+unmodified: space heating (the HDD-regression slope) plus a non-heating floor (the
+HDD-regression intercept) sum to the metered annual total by construction (a
 regression's own floor + slope explain 100% of what it fits) -- see `gas_end_use_enumeration`
 for the exact figures and the SECOND, INDEPENDENT cross-check against the pinned 12 real
 gas *bills* (not the daily meter file), which agrees with the
@@ -833,14 +833,41 @@ ELECTRIC_SCHEDULE_RULE = (
     "electricity on that same date, except a statement day outside the "
     "electric window: its therms are placed on the electric-window day with "
     "the same calendar month and day, a modeled placement on a different "
-    "date. The gas statements and the electric interval year do not cover "
-    "the same days. This block counts both groups: days_on_the_same_date "
+    "date")
+ELECTRIC_SCHEDULE_COUNTS = (
+    "This block counts both groups: days_on_the_same_date "
     "and therms_on_the_same_date keep their date; "
     "days_on_the_same_calendar_date_of_the_electric_window and "
     "therms_on_the_same_calendar_date_of_the_electric_window are the modeled "
     "placement, from statement_days_outside_the_electric_window to "
     "placed_on_electric_days. Each statement's replacement electricity is "
     "built from the therms its gas state removes")
+
+
+def electric_schedule_rule(days_on_the_same_date, days_placed_on_another_date):
+    """The schedule block's `rule`: ELECTRIC_SCHEDULE_RULE, then what THIS
+    run's statements did, written from the two day counts, then how the block
+    counts them. Whether the gas statements and the electric interval year
+    cover the same days is a fact of the staged statements and the model
+    window, so it is stated from the counts and never asserted."""
+    if days_on_the_same_date < 0 or days_placed_on_another_date < 0 \
+            or days_on_the_same_date + days_placed_on_another_date == 0:
+        raise SystemExit(
+            "all_electric_endgame.py: the water-heater schedule holds "
+            f"{days_on_the_same_date} same-date and {days_placed_on_another_date} "
+            "placed statement days; that describes no schedule")
+    if days_placed_on_another_date == 0:
+        coverage = (
+            f"In this run all {days_on_the_same_date} statement days lie inside the "
+            "electric window, so every day keeps its date and no therms are placed "
+            "on another date.")
+    else:
+        coverage = (
+            "In this run the gas statements and the electric interval year do not "
+            f"cover the same days: {days_placed_on_another_date} of "
+            f"{days_on_the_same_date + days_placed_on_another_date} statement days "
+            "lie outside the electric window and are placed.")
+    return f"{ELECTRIC_SCHEDULE_RULE}. {coverage} {ELECTRIC_SCHEDULE_COUNTS}"
 
 
 def water_heater_statement_days(iso, n_trailing=12, water_heater_share=1.0):
@@ -1246,7 +1273,8 @@ def electric_interaction_overstatement(wh_electric_increase_usd, furnace_electri
 # OWN share is exactly ZERO asserts something known false about
 # this household, not an open question. The mechanical arithmetic (on this
 # household's real data, 108 dryer-therms/yr + 60 cooking-therms/yr = 168,
-# against a 137-therm/yr floor) only shows that DRYER_THERMS_PER_MONTH_
+# against the regression's annual floor, which the artifact publishes) only
+# shows that DRYER_THERMS_PER_MONTH_
 # RANGE's own high end and COOKING_THERMS_YR_RANGE's own high end -- two
 # independent, uncited-to-this-household EXTERNAL benchmarks -- cannot BOTH
 # be true simultaneously for this household; it does not show the water
@@ -1920,7 +1948,7 @@ def service_headroom_check():
                   "case, verdict "
                   f"{hp_replaces_ac['ampacity_verdict']!r}) -- that verdict "
                   "credits the outgoing A/C's own removed demand against "
-                  "the historical summer coincident PEAK the panel's spare "
+                  "the historical coincident peak the panel's spare "
                   "capacity is measured from; it says nothing about the "
                   "incoming heat pump's own equipment ampacity (MCA), "
                   "which this check never subtracts because no specific "
@@ -1957,16 +1985,10 @@ def service_headroom_check():
             "blocker either. Resolving it (a subpanel, tandem-breaker "
             "consolidation, or removing another circuit) is not analyzed here." if physical_fit == "fail" else
             "no physical-space blocker found"),
-        "known_gap": ("TWO gaps, not one. (1) service_headroom.json's own "
-                      "cases are built from a SUMMER coincident-peak "
-                      "measurement window (service_headroom.py's gross-load "
-                      "reconstruction); a water heater and a space-heating "
-                      "heat pump both draw the most in WINTER, a season "
-                      "the underlying measurement window does not cover -- "
-                      "the same already-documented gap heat_pump_"
-                      "conversion.py's own module docstring names for the "
-                      "furnace's added load. This check inherits that gap "
-                      "rather than resolving it. (2) No specific furnace "
+        "known_gap": ("(1) service_headroom.py reconstructs historical gross "
+                      "load. That record cannot establish peak winter demand "
+                      "with both proposed heat pumps in service. "
+                      "(2) No specific furnace "
                       "heat-pump model has been selected anywhere in this analysis -- heat_pump_conversion.py "
                       "prices a COP bracket (COP_SCENARIOS: 2.8/3.5/4.2), "
                       "not one nameplate unit -- so spare_after_water_"
@@ -3570,7 +3592,10 @@ def build():
                   "more than rounding"),
         "by_statement_basis": STATEMENT_THERMS_CHECK_BASIS,
         "water_heater_electric_schedule": {
-            "rule": ELECTRIC_SCHEDULE_RULE,
+            "rule": electric_schedule_rule(
+                sum(r["days_on_the_same_date"] for r in wh_by_statement),
+                sum(r["days_on_the_same_calendar_date_of_the_electric_window"]
+                    for r in wh_by_statement)),
             "electric_window": [str(electric_days[0]), str(electric_days[-1])],
             "statement_days": sum(r["statement_days"] for r in wh_by_statement),
             "days_on_the_same_date": sum(r["days_on_the_same_date"] for r in wh_by_statement),

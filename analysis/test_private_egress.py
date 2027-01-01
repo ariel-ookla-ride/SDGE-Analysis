@@ -850,6 +850,7 @@ DECLARED_SUBTREES = ("electric-bills", "sdge-downloads-20261022", "gas-bills", "
 DECLARED_LEAVES = (
     "private/household.yaml",
     "private/verify/usage.csv",
+    "private/verify/usage.dsgs-study.csv",
     "private/verify/samA.csv",
     "private/verify/samB.csv",
     "private/1-raw-data/gas.csv",
@@ -970,6 +971,8 @@ def _synthetic_src(td, telemetry=False):
     (raw / "electric-bills").mkdir()
     (raw / "sdge-downloads-20261022").mkdir()
     (raw / "sdge-downloads-20261022" / "Electric_15_Minute_october.csv").touch()
+    (raw / "superseded").mkdir()
+    (raw / "superseded" / "Electric_15_Minute_study.csv").touch()
     if telemetry:
         subtree, leaves = _shell_fixed_snapshot(SCRIPT.read_text())
         (raw / subtree).mkdir()

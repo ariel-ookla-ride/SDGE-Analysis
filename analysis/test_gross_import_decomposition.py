@@ -238,6 +238,71 @@ def case_degradation_reconciliation_claims_only_what_is_not_circular():
 
 
 @case
+def case_soiling_input_is_labeled_with_the_soiling_studys_own_period():
+    """Issue #325. The soiling study keeps its own window until it is rerun,
+    and this script reads ONE block of its artifact: the dated 2024 cleaning
+    event. Three hand-built soiling artifacts:
+
+      window 2031-01-01..2031-12-31 (not the model window)
+          -> the basis sentence names that window and the model window, and
+             says no figure built on the soiling study's window is used
+      the model window itself
+          -> no added sentence: nothing to distinguish
+      no window stated
+          -> "states no study window", same_window_as_model "not determined"
+
+    On the committed files the published record must equal the soiling
+    artifact's own meta.window, and the generator must read no key of the
+    soiling artifact other than that event block."""
+    import model_window as MW
+    event = {"sanity_check_2024_cleaning": {"cleaning_date": "2024-08-12"}}
+    other = gi.soiling_record_period({"meta": {"window": ["2031-01-01", "2031-12-31"]}, **event})
+    assert other["record"] == {
+        "soiling_study_window": ["2031-01-01", "2031-12-31"],
+        "model_window": [MW.START_ISO, MW.END_ISO], "same_window_as_model": False,
+        "block_read": "sanity_check_2024_cleaning", "event_date": "2024-08-12"}, other
+    for needed in ("2031-01-01..2031-12-31", "not regenerated for this model year",
+                   f"({MW.START_ISO}..{MW.END_ISO})", "Only its 2024 cleaning-event block",
+                   "no figure built on the soiling study's window"):
+        assert needed in other["sentence"], (needed, other["sentence"])
+    same = gi.soiling_record_period({"meta": {"window": [MW.START_ISO, MW.END_ISO]}, **event})
+    assert same["record"]["same_window_as_model"] is True and same["sentence"] == "", same
+    unstated = gi.soiling_record_period(dict(event))
+    assert unstated["record"]["same_window_as_model"] == "not determined", unstated
+    assert "states no study window" in unstated["sentence"], unstated
+
+    committed = ROOT / "data" / "gross_import_decomposition.json"
+    soiling = json.loads((ROOT / "data" / "soiling_results.json").read_text())
+    if not committed.exists():
+        return "three hand-built cases pass; committed artifact not present"
+    doc = json.loads(committed.read_text())
+    want = gi.soiling_record_period(soiling)
+    deg = doc["degradation"]
+    assert deg["single_event_soiling_source_period"] == want["record"], deg
+    assert deg["single_event_soiling_source_period"]["soiling_study_window"] == \
+        [str(x)[:10] for x in soiling["meta"]["window"]], deg
+    assert deg["single_event_soiling_basis"].endswith(want["sentence"] or "bound."), deg
+    label = [x for x in doc["meta"]["data_sources"] if "soiling_results.json" in x]
+    assert len(label) == 1, label
+    if want["record"]["same_window_as_model"] is False:
+        assert "..".join(want["record"]["soiling_study_window"]) in label[0] \
+            and "not the model window" in label[0], label
+    # only the event block is read
+    import ast
+    src = (ROOT / "analysis" / "gross_import_decomposition.py").read_text()
+    reads = sorted({n.args[0].value for n in ast.walk(ast.parse(src))
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "get" and isinstance(n.func.value, ast.Name)
+                    and n.func.value.id == "soiling" and n.args
+                    and isinstance(n.args[0], ast.Constant)})
+    assert reads == ["meta", "sanity_check_2024_cleaning"], reads
+    return (f"the soiling input is labeled with its own window "
+            f"({want['record']['soiling_study_window']}, same as model: "
+            f"{want['record']['same_window_as_model']}); only the 2024 cleaning-event "
+            "block is read")
+
+
+@case
 def case_degradation_reproduces_the_soiling_modules_own_validation_target():
     """AC2, the load-bearing soiling-validation test: the single-event swing
     this script cites must be pinned to soiling_analysis.py's OWN committed
@@ -292,12 +357,31 @@ def case_degradation_reproduces_the_soiling_modules_own_validation_target():
 
 
 @case
-def case_temperature_sensitivity_is_negative_and_statistically_meaningful():
+def case_temperature_fit_stops_at_the_rain_boundary():
+    t = gi.temperature_sensitivity_block()
+    assert t["window"] == [str(max(gi.TRAILING_START, soil.RAIN_START)),
+                           str(min(gi.TRAILING_END, soil.RAIN_END))]
+    # Synthetic latitude changes the clear-day count.
+    assert 100 < t["n_clear_days_used"] <= (soil.RAIN_END - gi.TRAILING_START).days + 1, t
+    assert t["dof"] == t["n_clear_days_used"] - len(t["regressors"])
+    assert t["coef_pct_change_per_degF"] < 0 and t["p_value"] > 0.10, t
+    try:
+        soil.days_since_rain(soil.RAIN_END + dt.timedelta(days=1))
+    except ValueError as exc:
+        assert "rainfall record" in str(exc)
+    else:
+        raise AssertionError("unknown rain was counted as a dry day")
+    return "only clear days with recorded rainfall enter the partial-year fit"
+
+
+@case
+def case_archived_full_year_temperature_fit_is_negative_and_statistically_meaningful():
     """AC1's weather-normalization magnitude check: hotter ambient days should
     show LOWER clear-sky-normalized performance (physically expected sign),
     fitted from real data, not asserted from a datasheet."""
-    t = gi.temperature_sensitivity_block()
-    assert t["n_clear_days_used"] > 100, t["n_clear_days_used"]
+    t = gi.archived_temperature_check()
+    assert t["window"] == [str(soil.RAIN_START), str(soil.RAIN_END)]
+    assert t["n_clear_days_used"] > 100, t
     assert t["coef_pct_change_per_degF"] < 0, t["coef_pct_change_per_degF"]
     assert t["p_value"] < 0.10, f"temperature coefficient not significant at p<0.10: {t['p_value']}"
     assert abs(t["coef_pct_change_per_degC"]) > abs(t["coef_pct_change_per_degF"]), (

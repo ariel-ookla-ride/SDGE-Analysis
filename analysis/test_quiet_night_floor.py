@@ -886,7 +886,11 @@ def case_price_map_cross_check_passes_against_committed_extra_results():
 
 
 @case
-def case_night_floor_cross_checks_the_published_phantom_figure():
+def case_night_floor_states_the_archived_phantom_figure_without_comparing_periods():
+    """Issue #325. The archived phantom record states no period, and this run
+    measures the model window: the two sets of figures are stated separately,
+    each with its period, and NO gap is published. The published side must
+    equal the archived record and the fresh side this run's own statistics."""
     _require_archive()
     files = sorted(glob.glob(USAGE_GLOB))
     br.CSV = files[0]
@@ -895,86 +899,180 @@ def case_night_floor_cross_checks_the_published_phantom_figure():
     check = QNF.cross_check_night_floor(ROOT, stats)
     if check is None:
         raise SkipCase("data/extra_results.json phantom key not present")
-    assert abs(check["gap_kw"]) < 0.05, (
-        f"fresh night-floor measurement ({stats['median_kw']} kW) should agree "
-        f"closely with the published phantom figure ({check['published_median_kw']} "
-        f"kW); gap {check['gap_kw']} kW is too large")
-    return f"fresh measurement {stats['median_kw']} kW vs published {check['published_median_kw']} kW"
+    phantom = json.loads(EXTRA_RESULTS.read_text())["phantom"]
+    assert check["published_median_kw"] == phantom["baseload_kw_median"], check
+    assert check["published_quiet_nights"] == phantom["quiet_nights"], check
+    assert check["this_run_median_kw"] == stats["median_kw"], check
+    assert check["this_run_quiet_nights"] == stats["quiet_nights"], check
+    import model_window as MW
+    assert check["this_run_period"] == f"{MW.START_ISO}..{MW.END_ISO}", check
+    assert check["published_period"].startswith("not stated"), check
+    assert check["comparison"].startswith("not computed"), check
+    assert not [k for k in check if "gap" in k or "diff" in k], (
+        "no difference between a model-window figure and a figure with no "
+        "stated period may be published", sorted(check))
+    # the archived record really does state no period: no date-shaped value in it
+    import re
+    assert not re.search(r"\d{4}-\d\d", json.dumps(phantom)), (
+        "the archived phantom record now states a date: derive its period from "
+        "the record and compare only if it is the model window")
+    return (f"this run ({check['this_run_period']}): {stats['quiet_nights']} quiet nights, "
+            f"{stats['median_kw']} kW; archived record (period not stated): "
+            f"{check['published_quiet_nights']} nights, {check['published_median_kw']} kW; "
+            "no gap published")
+
+
+def _set_night_interval(d, day_offset, hour, kw):
+    """Set ONE 15-minute interval of one night of a toy frame to `kw`."""
+    day = d.dt.dt.date.iloc[0] + pd.Timedelta(days=day_offset)
+    mask = (d.dt.dt.date == day) & (d.hour == hour)
+    assert mask.sum() == 1, (day_offset, hour)
+    d.loc[mask, "Consumption"] = kw * 0.25
+    return str(day)
+
+
+@case
+def case_boundary_nights_are_selected_by_rule_on_a_hand_built_frame():
+    """The investigation's nights are chosen by BOUNDARY_RULE, never typed.
+    Eight nights at a 1.0 kW floor (2026-01-05..12); one interval of six of
+    them is raised:
+
+      offset 1  02:00 = 2.0 kW   exactly the gate -> at_exact_gate
+      offset 3  01:15 = 2.4 kW
+      offset 4  03:30 = 2.1 kW
+      offset 5  04:45 = 5.0 kW
+      offset 6  02:30 = 2.9 kW
+      offset 7  01:00 = 2.4 kW   ties offset 3: the earlier date comes first
+
+    Quiet under the 2.0 kW gate: offsets 0 and 2 (2 nights). Nearest above the
+    gate, three shown: offset 4 (2.1), then offsets 3 and 7 (2.4, by date).
+    A gate just above 2.1 admits offsets 0, 2, 1, 4 = 4 nights; just above 2.4,
+    6 nights. Sweep: 2.0 -> 2; 2.5 -> 6 (adds 1, 4, 3, 7); 3.0 -> 7 (adds 6);
+    5.0 -> 7 (5.0 is not < 5.0); 5.5 -> 8."""
+    d = _toy_frame(start="2026-01-05", ndays=8, night_kw=1.0, day_kw=0.5)
+    exact = _set_night_interval(d, 1, 2.0, 2.0)
+    n3 = _set_night_interval(d, 3, 1.25, 2.4)
+    n4 = _set_night_interval(d, 4, 3.5, 2.1)
+    _set_night_interval(d, 5, 4.75, 5.0)
+    _set_night_interval(d, 6, 2.5, 2.9)
+    n7 = _set_night_interval(d, 7, 1.0, 2.4)
+    inv = QNF.issue_114_investigation(d)
+    assert set(inv) == {"ev_absence_by_window", "gate_sweep", "gate_boundary_nights"}, sorted(inv)
+    b = inv["gate_boundary_nights"]
+    assert b["rule"] == QNF.BOUNDARY_RULE and b["gate_kw"] == QNF.HIGH_DEMAND_GATE_KW
+    assert b["nights_in_window"] == 8 and b["n_nights_at_exact_gate"] == 1, b
+    (at,) = b["at_exact_gate"]
+    assert at["date"] == exact and at["night_max_kw"] == 2.0, at
+    assert at["intervals_at_gate"] == [{"start": "02:00", "kwh": 0.5}], at
+    # 16 intervals, 15 at 1.0 kW and one at 2.0: the median is 1.0
+    assert at["night_median_kw_if_included"] == 1.0 and at["excluded_under_current_gte_gate"], at
+    assert at["month"] == "2026-01" and at["month_quiet_nights_without_this_night"] == 2, at
+    assert at["month_median_kw_without_this_night"] == 1.0 == at["month_median_kw_with_this_night"], at
+    assert [(r["date"], r["night_max_kw"], r["quiet_nights_if_gate_just_above"])
+            for r in b["nearest_above_gate"]] == [(n4, 2.1, 4), (n3, 2.4, 6), (n7, 2.4, 6)], b
+    assert [r["above_gate_by_kw"] for r in b["nearest_above_gate"]] == [0.1, 0.4, 0.4], b
+    assert b["nights_shown_above_gate"] == 3 == QNF.BOUNDARY_NIGHTS_SHOWN
+    sweep = {r["gate_kw"]: r["n_total"] for r in inv["gate_sweep"]}
+    assert tuple(sweep) == QNF.GATE_SWEEP_KW == (2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5,
+                                                 6.0, 6.5, 7.0), tuple(sweep)
+    assert (sweep[2.0], sweep[2.5], sweep[3.0], sweep[5.0], sweep[5.5]) == (2, 6, 7, 7, 8), sweep
+    _, stats = QNF.night_floor_series(d)
+    assert sweep[QNF.HIGH_DEMAND_GATE_KW] == stats["quiet_nights"] == 2
+    frame_days = {str(x) for x in d.dt.dt.date.unique()}
+    shown = {at["date"]} | {r["date"] for r in b["nearest_above_gate"]}
+    assert shown <= frame_days
+
+    # a frame with no night at the gate and none above it publishes empty lists
+    calm = QNF.issue_114_investigation(_toy_frame(start="2026-01-05", ndays=3))
+    cb = calm["gate_boundary_nights"]
+    assert cb["at_exact_gate"] == [] and cb["nearest_above_gate"] == [] \
+        and cb["n_nights_at_exact_gate"] == 0, cb
+    return ("on 8 hand-built nights the rule lists the one night at exactly 2.0 kW and "
+            "the three nearest above the gate (2.1, 2.4, 2.4 by date), with hand-counted "
+            "sweep totals 2/6/7/7/8; a calm frame lists none")
 
 
 @case
 def case_issue_114_investigation_matches_the_committed_artifact():
-    """Issue #114: this module's own docstring and TECHNICAL.md 3.28 cite
-    specific EV-absence counts, a July gate-sweep table, and two boundary
-    nights' 1-5am max power -- a hand-computed version of these
-    claims with no test can carry a factual error. Pins the real, executed
-    values -- both against a fresh run AND against the committed artifact,
-    so neither can silently drift from the other or from what the prose
-    actually says."""
+    """Issue #114 on the real model window. Every expectation is re-derived
+    here from the loaded frame by a separate computation (per-night maxima by
+    groupby, EV-free nights from the detector's interval series), not typed:
+    the EV-absence counts and their denominators, the gate sweep, the nights
+    at exactly the gate and the nearest nights above it. The committed
+    artifact must equal a fresh run."""
+    import model_window as MW
     _require_archive()
     files = sorted(glob.glob(USAGE_GLOB))
     br.CSV = files[0]
     d = br.load()
     fresh = QNF.issue_114_investigation(d)
+    assert set(fresh) == {"ev_absence_by_window", "gate_sweep", "gate_boundary_nights"}, sorted(fresh)
 
-    # the two specific dates a prior draft of the investigation wrongly
-    # claimed were "12 kW or higher" -- pinned by exact value so that
-    # specific error can never be silently reintroduced
-    assert fresh["july_boundary_nights"]["2026-07-09"] == 4.4, fresh["july_boundary_nights"]
-    assert fresh["july_boundary_nights"]["2025-07-25"] == 6.64, fresh["july_boundary_nights"]
+    # ---- independent per-night figures ----
+    f = d.copy()
+    f["day"] = f.dt.dt.date
+    f["kw"] = f.Consumption.astype(float) * 4.0
+    f["ev"], _ = br.detect_sessions(d)
+    in_night = f[(f.hour >= QNF.NIGHT_START_H) & (f.hour < QNF.NIGHT_END_H)]
+    night_max = in_night.groupby("day").kw.max()
+    assert len(night_max) == MW.DAYS
 
-    # the EV-absence window counts cited in prose (all computed independently
-    # of this module's own HIGH_DEMAND_GATE_KW rule).
-    expected_n = {"1-5h": 69, "0-5h": 49, "0-6h": 42, "1-6h": 59, "21-6h(+1d)": 40}
-    got_n = {k: v["n"] for k, v in fresh["ev_absence_by_window"].items()}
-    assert got_n == expected_n, got_n
-    # The wrapped window's own archive-boundary
-    # exclusion means its denominator is 364, not the 365 every other
-    # window uses -- pin that explicitly so a reader (or future prose edit)
-    # can't silently treat "40" as directly comparable to the 365-night
-    # counts above it.
-    expected_eligible = {"1-5h": 365, "0-5h": 365, "0-6h": 365, "1-6h": 365, "21-6h(+1d)": 364}
-    got_eligible = {k: v["n_eligible_nights"] for k, v in fresh["ev_absence_by_window"].items()}
-    assert got_eligible == expected_eligible, got_eligible
-    # The DST-vs-archive-boundary handling is NOT independently
-    # exercised by this pinning check on this household's real data: the two
-    # DST-transition nights checked directly (2025-11-01/2026-03-07's own
-    # wrapped 21-6h windows, spanning 2025-11-02's fall-back and 2026-03-08's
-    # spring-forward) both have real EV energy present regardless, so they'd
-    # be excluded from the "free" count either way and the buggy vs. fixed
-    # completeness check happens to agree on this specific dataset. The fix
-    # is correct by direct inspection (verified: the broken hours*4 check
-    # would wrongly reject those two dates' real, complete windows as
-    # "truncated"), not by this test's own mutation-sensitivity -- stated
-    # honestly rather than claiming coverage this check doesn't actually have.
+    # EV-absence: nights with zero detector kWh in each window
+    def ev_free(start_h, end_h):
+        sel = f[(f.hour >= start_h) & (f.hour < end_h)]
+        tot = sel.groupby("day").ev.sum()
+        return int((tot == 0).sum()), len(tot)
+    got = fresh["ev_absence_by_window"]
+    for label, (a, b) in {"1-5h": (1, 5), "0-5h": (0, 5), "0-6h": (0, 6), "1-6h": (1, 6)}.items():
+        n, eligible = ev_free(a, b)
+        assert (got[label]["n"], got[label]["n_eligible_nights"]) == (n, eligible), (label, got[label], n)
+        assert eligible == MW.DAYS
+    # the wrapped 9pm-6am window: evening of day D plus the morning of D+1; the
+    # window's last day has no next day in the frame and is not eligible
+    f["night_of"] = [day if h >= 21 else day - pd.Timedelta(days=1)
+                     for day, h in zip(f.day, f.hour)]
+    wrap = f[(f.hour >= 21) | (f.hour < 6)]
+    tot = wrap.groupby("night_of").ev.sum()
+    tot = tot[(tot.index >= MW.START) & (tot.index < MW.END)]
+    assert got["21-6h(+1d)"]["n_eligible_nights"] == len(tot) == MW.DAYS - 1, got["21-6h(+1d)"]
+    assert got["21-6h(+1d)"]["n"] == int((tot == 0).sum()), (got["21-6h(+1d)"], int((tot == 0).sum()))
 
-    # the July gate-sweep's own headline transition: the current 2.0 kW gate
-    # gives the real 43/365 total with July still at 3; a 4th July quiet
-    # night only appears at >=4.5 kW, where the total overshoots to 62
-    by_gate = {row["gate_kw"]: row for row in fresh["july_gate_sweep"]}
-    assert by_gate[2.0]["n_total"] == 43 and by_gate[2.0]["n_july"] == 3, by_gate[2.0]
-    assert by_gate[4.4]["n_july"] == 3, by_gate[4.4]
-    assert by_gate[4.5]["n_july"] == 4 and by_gate[4.5]["n_total"] == 62, by_gate[4.5]
+    # gate sweep: count of nights whose maximum is below each gate
+    for row in fresh["gate_sweep"]:
+        assert row["n_total"] == int((night_max < row["gate_kw"]).sum()), row
+    assert tuple(r["gate_kw"] for r in fresh["gate_sweep"]) == QNF.GATE_SWEEP_KW
+    _, stats = QNF.night_floor_series(d)
+    assert fresh["gate_sweep"][0]["gate_kw"] == QNF.HIGH_DEMAND_GATE_KW
+    assert fresh["gate_sweep"][0]["n_total"] == stats["quiet_nights"]
 
-    # the 2026-05-03 gate-boundary case (/review found this was still
-    # hand-typed prose, not committed code -- exactly the defect class this
-    # issue was filed over)
-    may = fresh["may_boundary_night"]
-    assert may["interval_04:45_kwh"] == 0.5, may
-    assert may["night_max_kw"] == 2.0 and may["excluded_under_current_gte_gate"] is True, may
-    assert may["may_median_kw_without_this_night"] == 0.845, may
-    assert may["may_median_kw_with_this_night"] == 0.85, may
-    # /review found the docstring's "this ONE night" phrasing was an
-    # unasserted uniqueness claim -- pin it so a future archive adding a
-    # second night at exactly the gate value elsewhere in the year fails
-    # this test instead of silently falsifying the prose
-    assert may["n_nights_at_exact_gate"] == 1, may
+    # boundary nights, by the rule
+    b = fresh["gate_boundary_nights"]
+    gate = QNF.HIGH_DEMAND_GATE_KW
+    exact_days = sorted(str(x) for x in night_max[night_max == gate].index)
+    assert [r["date"] for r in b["at_exact_gate"]] == exact_days, (b["at_exact_gate"], exact_days)
+    assert b["n_nights_at_exact_gate"] == len(exact_days)
+    above = night_max[night_max > gate]
+    want = sorted((round(float(v), 4), str(k)) for k, v in above.items())[:QNF.BOUNDARY_NIGHTS_SHOWN]
+    assert [(r["night_max_kw"], r["date"]) for r in b["nearest_above_gate"]] == want, (b, want)
+    for r in b["nearest_above_gate"]:
+        assert r["quiet_nights_if_gate_just_above"] == int((night_max <= r["night_max_kw"]).sum()), r
+    for r in b["at_exact_gate"]:
+        day = pd.Timestamp(r["date"]).date()
+        vals = in_night[in_night.day == day].kw
+        assert [i["kwh"] for i in r["intervals_at_gate"]] == [gate / 4] * int((vals == gate).sum()), r
+        assert r["night_median_kw_if_included"] == round(float(vals.median()), 4), r
+    # no night outside the model window can be published
+    for r in b["at_exact_gate"] + b["nearest_above_gate"]:
+        assert MW.START_ISO <= r["date"] <= MW.END_ISO, r
 
     if not ARTIFACT.exists():
         raise SkipCase(f"{ARTIFACT} not committed in this checkout")
     committed = json.loads(ARTIFACT.read_text())["night_floor"]["issue_114_investigation"]
     assert committed == fresh, "committed issue_114_investigation drifted from a fresh run"
-    return "issue #114's EV-absence counts, July gate-sweep, and boundary-night values all match a fresh run and the committed artifact"
+    return (f"EV-absence counts, the gate sweep ({stats['quiet_nights']} quiet nights at "
+            f"{gate} kW) and the rule-selected boundary nights ({len(exact_days)} at the "
+            f"gate, {len(want)} nearest above) equal an independent derivation and the "
+            "committed artifact")
 
 
 @case

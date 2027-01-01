@@ -59,9 +59,11 @@ SUITES = [
     "test_charge_discharge_distinct_naming", "test_corpus_consistency",
     "test_deep_analyses", "test_dry_run",
     "test_dsgs_vpp_backtest", "test_egress_preflight", "test_extended_findings",
-    "test_extra_results", "test_generate_report", "test_gross_import_decomposition",
+    "test_extra_results", "test_fetch_caiso_days", "test_generate_report",
+    "test_gross_import_decomposition",
     "test_heat_pump_conversion", "test_household", "test_irreducible_bill",
     "test_lifetime_payback", "test_llm_providers", "test_marginal_capacity_value",
+    "test_model_window",
     "test_nbc_bill_reconciliation", "test_nem3_grandfathering",
     "test_package_results", "test_parse_bills", "test_perfect_foresight_dispatch",
     "test_portable_solar_storage", "test_portable_equipment",
@@ -74,6 +76,7 @@ SUITES = [
     "test_stamp_report_version", "test_technical_figures",
     "test_threeway_production_validation", "test_tou_audit", "test_tou_spread",
     "test_tou_structure_stress", "test_uncertainty_propagation",
+    "test_window_consistency",
 ]
 
 # The entry point, where it is not main().

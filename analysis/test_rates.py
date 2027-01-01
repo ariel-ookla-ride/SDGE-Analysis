@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Guards for the canonical TOU assignment in rates.py.
 
-The holiday rule is confirmed against the bills by analysis/tou_audit.py, which
-shows that dropping any one of the eight tariff holidays makes its own billing
-period reconcile measurably worse. The risk is not that the rule is wrong, it is
+analysis/tou_audit.py checks the holiday rule against the bills where the
+alternatives differ. Weekend dates alone cannot settle it. The risk is
 that a caller quietly bypasses it: for a long time several scripts derived the
 day type from `weekday() >= 5` alone and so priced weekday holidays as ordinary
 weekdays. These cases pin the rule to the canonical entry point and assert that
@@ -12,6 +11,7 @@ no analysis module still contains a private copy of the window logic.
 Run from the repo root:  ./.venv/bin/python analysis/test_rates.py
 """
 import datetime as dt
+import json
 import pathlib
 import re
 import sys
@@ -25,10 +25,8 @@ ANALYSIS = pathlib.Path(__file__).resolve().parent
 # TOU period LABELS via the AST and so catches vectorised rewrites that a text
 # search misses. What remains here is the day-type half: a bare weekday test
 # silently drops the holiday rule even when the windows themselves are canonical.
-# The legacy cross-plan ranking pair keeps its own table rates and its own
-# calendar by design (TECHNICAL.md 3.1/3.2); tou_audit deliberately models
-# alternative day-type rules in order to score them against the bills.
-EXEMPT = {"analyze.py", "analyze_norelief.py", "tou_audit.py", "test_tou_audit.py",
+# tou_audit deliberately scores alternative day-type rules against the bills.
+EXEMPT = {"tou_audit.py", "test_tou_audit.py",
           "test_rates.py", "rates.py",
           # lifetime_payback._per_old models the PRE-2026 window structure on
           # purpose (no midday super-off-peak outside March/April), for a
@@ -46,6 +44,22 @@ def case_eight_tariff_holidays():
               dt.date(2026, 9, 7), dt.date(2026, 11, 26)):
         assert d in got, d
     return "holidays() is the eight tariff holidays in research/rates-reference.md"
+
+
+def case_holiday_claims_respect_the_bill_evidence():
+    root = ANALYSIS.parent
+    evidence = json.loads((root / "data/tou_audit_summary.json").read_text())
+    confirmed = {r["date"] for r in evidence["holiday_evidence"] if r["confirmed"]}
+    if len(confirmed) < 8:
+        claim = re.compile(r"eight bill-confirmed tariff holidays|confirms? all eight tariff"
+                           r"\s+holidays|all eight are confirmed individually|"
+                           r"eight tariff holidays that .*?confirmed against the bills|"
+                           r"Confirmed against the bills individually", re.I)
+        sources = [*ANALYSIS.glob("*.py"), *root.glob("*.md"), root / "index.html",
+                   *(root / "data").glob("*.json")]
+        stale = [p.name for p in sources if p.name != "test_rates.py" and claim.search(" ".join(p.read_text().split()))]
+        assert not stale, (confirmed, stale)
+    return f"holiday claims respect the {len(confirmed)} dates confirmed by bills"
 
 
 def case_sunday_holidays_add_an_observed_monday():
@@ -234,6 +248,7 @@ CASES = [
     case_nbc_positive_interval_net_and_monthly_signs,
     case_nbc_physical_exports_are_separate_from_credit,
     case_eight_tariff_holidays,
+    case_holiday_claims_respect_the_bill_evidence,
     case_sunday_holidays_add_an_observed_monday,
     case_off_peak_day_covers_weekends_and_holidays,
     case_period_at_applies_the_holiday_rule,

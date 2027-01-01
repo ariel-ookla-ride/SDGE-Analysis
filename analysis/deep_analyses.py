@@ -36,6 +36,7 @@ import sys, pathlib as _pl
 sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
 import rates as R   # canonical TOU assignment (holiday rule included)
 import behavior_rebuild as br   # THIS run's intake flag (household.has_ev)
+import model_window as MW       # the model window, set in ONE place
 import household as HH          # THIS run's intake answer household.plan (issue #278)
 
 def _repo_root():
@@ -67,7 +68,7 @@ def _read_night_floor_kw(path):
     """night_floor.median_kw out of the committed data/quiet_night_floor.json
     (issue #267). This is a MEASURED quantity -- quiet_night_floor.py's own
     per-night rule (1-5am median import power, whole night dropped once any
-    interval reaches its 2 kW exclusion gate, 43 of 365 nights kept) -- not a
+    interval reaches its 2 kW exclusion gate) -- not a
     literal typed into this file. It stands in for the EV-session house base
     below because it is the closest measured analogue available, not because
     it settles the question: no instrument on this house can separate the
@@ -275,8 +276,8 @@ def _monte_carlo_stats(base_save,esc,fade,price):
 df=pd.read_csv("usage.csv",skiprows=13); df.columns=[c.strip() for c in df.columns]
 df["dt"]=pd.to_datetime(df["Date"]+" "+df["Start Time"],format="%m/%d/%Y %I:%M %p")
 for c in["Consumption","Generation"]: df[c]=pd.to_numeric(df[c])
-end=dt.datetime(2026,7,24); d=df[(df.dt>=end-dt.timedelta(days=365))&(df.dt<end)].copy().reset_index(drop=True)
-R.validate_interval_coverage(zip(d.dt.dt.date, d.dt.dt.hour + d.dt.dt.minute / 60), (end - dt.timedelta(days=365)).date(), (end - dt.timedelta(days=1)).date())
+end=MW.END_EXCLUSIVE_DT; d=df[(df.dt>=MW.START_DT)&(df.dt<end)].copy().reset_index(drop=True)
+R.validate_interval_coverage(zip(d.dt.dt.date, d.dt.dt.hour + d.dt.dt.minute / 60), MW.START, MW.END)
 d["hour"]=d.dt.dt.hour+d.dt.dt.minute/60
 d["seas"]=np.where(d.dt.dt.month.isin(sorted(R.SUMMER_MONTHS)),"S","W")
 # canonical date-aware assignment: derives the holiday rule itself
@@ -407,8 +408,7 @@ out["wildcard"]=wildcard
 #     publishes. What that script prices is its OWN estimate of the load, not
 #     this block's: it applies an independently designed per-NIGHT rule (the
 #     1-5am median import power, a night dropped whole once any interval
-#     reaches its 2 kW gate, 43 of 365 nights kept) and reads 1.03 kW, against
-#     the 1.02 kW this per-INTERVAL rule reads (3-5am, Consumption <= 0.5 kWh
+#     reaches its 2 kW gate), distinct from the per-INTERVAL rule here (3-5am, Consumption <= 0.5 kWh
 #     per interval, 25th percentile). Two closely matching but SEPARATE
 #     measurements of one physical load -- not one load priced twice.
 #     Repricing here would mint a third, competing number for that load,
@@ -426,9 +426,9 @@ out["phantom"]={"baseload_kw":round(float(base_kw),2),
   "note":"25th-pct 3-5am non-EV draw (per-INTERVAL rule: Consumption <= 0.5 kWh "
          "per interval), ENERGY ONLY. The report prices the always-on load from "
          "data/quiet_night_floor.json (rates.py, two methods) -- a SEPARATE, "
-         "closely matching estimate of the same physical load under its own "
-         "per-NIGHT rule (1-5am median, whole night dropped at a 2 kW gate, 43 of "
-         "365 nights kept, 1.03 kW), not this block's baseload_kw priced"}
+         "estimate of the same physical load under its own per-NIGHT rule "
+         "(1-5am median, whole night dropped at a 2 kW gate). See night_floor "
+         "there for the measured median and the number of qualifying nights."}
 
 # ---------- 3. EV sessions ----------
 # Priced on THIS HOUSEHOLD'S plan, from the same PLAN_RATES table the wildcard
@@ -452,8 +452,8 @@ SOP_HOUSE={s:HOUSE_UDC[s]["sop"]+WFNBC+PCIA+HOUSE_CEA[s]["sop"] for s in ("S","W
 # real measurement, not a settled fact. The repo carries two measured floors,
 # both read on EV-free nights, and whether the house draws the same while the
 # charger runs is not determined by either: this script's own 3-5am
-# per-interval rule (base_kw above, 1.02 kW) and quiet_night_floor.json's
-# per-night rule (1.03 kW). This block uses the LATTER -- read via
+# per-interval rule (base_kw above) and quiet_night_floor.json's
+# per-night rule. This block uses the LATTER -- read via
 # _read_night_floor_kw, never hardcoded -- because it is the more carefully
 # designed of the two (a whole-night gate against a fixed exclusion
 # threshold, cross-priced two independent ways in quiet_night_floor.py and
@@ -514,7 +514,7 @@ daily=d.groupby("date").agg(load_proxy=("Consumption","sum"),ev_kwh=("Consumptio
 # better: use SAM load
 b=pd.read_csv("samB.csv").iloc[:,0].values; a=pd.read_csv("samA.csv").iloc[:,0].values
 idx25=pd.date_range("2025-01-01",periods=8760,freq="h"); idx26=pd.date_range("2026-01-01",periods=8760,freq="h")
-load=pd.concat([pd.Series(b,index=idx25),pd.Series(a,index=idx26)])["2025-07-24":"2026-07-23 23:00"]
+load=pd.concat([pd.Series(b,index=idx25),pd.Series(a,index=idx26)])[MW.HOURLY_SLICE_START:MW.HOURLY_SLICE_END]
 dl=load.groupby(load.index.date).sum()
 nonev_dl=load[load<7].groupby(load[load<7].index.date).sum()  # crude non-EV daily
 thresh=nonev_dl.quantile(0.10)

@@ -184,7 +184,9 @@ _LOCK_CONTENTION_ERRNOS = frozenset((errno.EWOULDBLOCK, errno.EAGAIN))
 COMPARISON_SUFFIXES = ("-baseline", "-head", "-index")
 # Inputs the documented private/verify sandbox stages next to the scripts; the
 # generators look for them in the CWD, not under data/.
-CWD_FIXTURES = ("usage.csv", "samA.csv", "samB.csv")
+# usage.dsgs-study.csv is the DSGS backtest's own dedicated export (the study's
+# own period, issue #325); the other three belong to the model year.
+CWD_FIXTURES = ("usage.csv", "samA.csv", "samB.csv", "usage.dsgs-study.csv")
 DEFAULT_TIMEOUT = 1800
 _MTIME_SENTINEL_AGE = 86400  # seconds; every seeded file is backdated this far
 

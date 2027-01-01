@@ -26,14 +26,16 @@ reflect the actual CCA costs").
 
 | Plan | SDG&E tool | Our model | Δ |
 |---|---|---|---|
-| EV-TOU-5 | $4,519.65 | $4,575.58 | +1.24% |
-| EV-TOU-2 | $5,464.92 | $5,536.82 | +1.32% |
-| TOU-DR1 | $6,373.78 | $6,465.87 | +1.44% |
-| TOU-DR2 | $6,621.44 | $6,720.42 | +1.49% |
+| EV-TOU-5 | $4,519.65 | $4,144.39 | −8.30% |
+| EV-TOU-2 | $5,464.92 | $5,178.27 | −5.25% |
+| TOU-DR1 | $6,373.78 | $6,196.22 | −2.79% |
+| TOU-DR2 | $6,621.44 | $6,492.44 | −1.95% |
 
-Same ranking and same recommendation. The model is above the tool on every overlapping
-plan, by 1.24% to 1.49%. The tool prices the last 12 months of billed usage; the model
-prices the 365-day interval window (2025-07-24 to 2026-07-23) at 6/1/2026 table rates. The
-cause of the difference is not determined.
+Both comparisons rank these four plans in the same order, with EV-TOU-5 first.
+The model costs 1.95% to 8.30% less than the tool estimates. The tool used the
+last 12 months of billed usage available on July 24, 2026. The model
+prices the 365-day interval window (2025-11-26 to 2026-11-25) at 6/1/2026 table rates.
+The usage dates differ. The cause of the cost difference remains undetermined.
+
 Their tool omitted TOU-ELEC and TOU-DR-P; it cannot model CEA generation rates, the CEA
 relief credit, behavior changes, or batteries.

@@ -892,10 +892,7 @@ def build():
     # move this evidence with the corpus rather than leave a frozen count that
     # reads as current (CLAUDE.md 1 -- coverage is counted in DAYS).
     corpus_first, corpus_last = _corpus_bounds()
-    # INCLUSIVE of both endpoints, which is the convention the rest of this repo
-    # counts coverage in (issue #2's engine covers 2024-05-25..2026-06-26 = 763
-    # days). Mixing the two conventions is how the docstring and the artifact
-    # came to disagree by one day about the same corpus.
+    # Count both endpoints, as the bill corpus does.
     corpus_days = (corpus_last - corpus_first).days + 1
     cca_days = max(0, (corpus_last - max(CCA_START, corpus_first)).days + 1)
     not_determined = {

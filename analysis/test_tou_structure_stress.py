@@ -742,22 +742,34 @@ def case_committed_artifact_strings_never_word_a_balance_as_a_household_cost():
 
 @case
 def case_committed_artifact_flags_the_midday_scenario_balance():
-    """On the committed artifact (no archive needed). By hand from its own
-    figures: 3298.14 - 1239.88 - 2155.28 = -97.02 (the generator rounds the
-    unrounded sum, so +/- one cent), under the 365 x 0.79343 = 289.60 fixed
-    charge. That scenario, and only that one, is flagged."""
+    """On the committed artifact (no archive needed), by hand from its own
+    figures, for EVERY scenario: baseline bill - behavior saving - battery
+    marginal saving is the post-package signed balance (the generator rounds
+    the unrounded sum, so +/- one cent). The fixed charge is 365 x the per-day
+    Base Services Charge from rates.py (0.79343 -> 289.60). A scenario is
+    flagged exactly when its balance is below that fixed charge, and the
+    artifact's list holds exactly the flagged scenarios. The scenario that
+    removes the weekday midday super-off-peak window is the one this case was
+    written about: it must be among them."""
     art = json.loads(ARTIFACT.read_text())
-    s = art["scenarios"]["midday_sop_narrowed"]
-    assert (s["baseline_bill_usd"], s["behavior_save_usd"],
-            s["battery_marginal_save_usd"]) == (3298.14, 1239.88, 2155.28), s
-    assert abs(s["post_package_signed_balance_usd"] - (-97.02)) <= 0.011, s
-    assert art["annual_fixed_charge_usd"] == 289.6, art["annual_fixed_charge_usd"]
-    assert s["post_package_balance_below_fixed_charge"] is True, s
-    assert art["scenarios_with_balance_below_fixed_charge"] == ["midday_sop_narrowed"], (
-        art["scenarios_with_balance_below_fixed_charge"])
+    fixed = round(365 * R.BSC, 2)
+    assert art["annual_fixed_charge_usd"] == fixed == 289.6, (art["annual_fixed_charge_usd"], fixed)
+    flagged = []
+    for name, s in art["scenarios"].items():
+        by_hand = s["baseline_bill_usd"] - s["behavior_save_usd"] - s["battery_marginal_save_usd"]
+        assert abs(s["post_package_signed_balance_usd"] - by_hand) <= 0.011, (name, s, by_hand)
+        below = s["post_package_signed_balance_usd"] < fixed
+        assert s["post_package_balance_below_fixed_charge"] is below, (name, s)
+        if below:
+            flagged.append(name)
+    assert art["scenarios_with_balance_below_fixed_charge"] == flagged, (
+        art["scenarios_with_balance_below_fixed_charge"], flagged)
+    assert "midday_sop_narrowed" in flagged, flagged
     assert art["settlement_modeled"] is False
-    return ("the committed artifact flags midday_sop_narrowed alone: balance "
-            f"{s['post_package_signed_balance_usd']} against a 289.60 fixed charge")
+    s = art["scenarios"]["midday_sop_narrowed"]
+    return (f"the committed artifact flags {flagged}: every balance equals baseline - behavior "
+            f"- battery by hand; midday_sop_narrowed is {s['post_package_signed_balance_usd']} "
+            f"against a {fixed:.2f} fixed charge")
 
 
 # ---------------------------------------------------------------------------
@@ -1224,7 +1236,7 @@ def case_actual_billed_is_derived_from_a_summary_file_by_hand():
             else:
                 raise AssertionError(f"accepted a summary that should stop the run: {needle}")
         # the derived $151 is not the pinned figure
-        refused(good, "not the expected $3282")
+        refused(good, f"not the expected ${br.ACTUAL_BILLED_EXPECTED}")
         refused(good, "not the expected $150", expected=150)
         # February starts a day late: a one-day gap
         refused([good[0], ("2/2/25 - 2/28/25", 27, 50.25)], "gap or overlap", expected=None)
@@ -1243,55 +1255,76 @@ def case_actual_billed_is_derived_from_a_summary_file_by_hand():
 
 @case
 def case_committed_actual_billed_and_window_match_the_bill_summary():
-    """On the committed files. The figures are written out by hand from
-    data/electric_bill_summary.csv: 13 periods, first starting 6/27/25, last
-    ending 6/26/26, 365 days inclusive, current_charges summing to 3282.22 ->
-    3282. The derivation, the pin and the artifact must all say so, and the
-    artifact's note must carry the window."""
+    """On the committed files. The audit's figures are stated here by hand
+    (issue #325's owner statement of the fixed bill audit: 12 periods,
+    $3,964.13, the 365 days 2025-11-26 through 2026-11-25) and checked against
+    data/electric_bill_summary.csv read with the csv module. The derivation,
+    the pin and the artifact must all say so, and the artifact's note must
+    carry the window. Whether that window is the model window is derived from
+    analysis/model_window.py, and the note's wording must follow it."""
+    import csv as _csv
     import datetime as _dt
-    tab = pd.read_csv(ROOT / "data" / "electric_bill_summary.csv")
-    total = float(tab["current_charges"].sum())
-    assert abs(total - 3282.22) < 0.005, total
-    days = (_dt.date(2026, 6, 26) - _dt.date(2025, 6, 27)).days + 1
-    assert days == 365 and len(tab) == 13, (days, len(tab))
-    want = {"start": "2025-06-27", "end": "2026-06-26", "days": 365,
-            "bill_periods": 13,
+    import model_window as MW
+    with (ROOT / "data" / "electric_bill_summary.csv").open(newline="") as fh:
+        rows = list(_csv.DictReader(fh))
+    total = sum(float(r["current_charges"]) for r in rows)
+    assert abs(total - 3964.13) < 0.005, total
+    day = lambda text: _dt.datetime.strptime(text.strip(), "%m/%d/%y").date()
+    first, last = day(rows[0]["period"].split(" - ")[0]), day(rows[-1]["period"].split(" - ")[1])
+    assert (first, last) == (_dt.date(2025, 11, 26), _dt.date(2026, 11, 25)), (first, last)
+    days = (last - first).days + 1
+    assert days == 365 == sum(int(r["days"]) for r in rows) and len(rows) == 12, (days, len(rows))
+    want = {"start": first.isoformat(), "end": last.isoformat(), "days": 365,
+            "bill_periods": 12,
             "source": "data/electric_bill_summary.csv (sum of current_charges)"}
     amount, window = br.actual_billed_from_summary(
         ROOT / "data" / "electric_bill_summary.csv")
-    assert amount == 3282 == br.ACTUAL_BILLED_EXPECTED, amount
+    assert amount == 3964 == br.ACTUAL_BILLED_EXPECTED, amount
     assert window == want, window
     art = json.loads((ROOT / "data" / "behavior_rebuild.json").read_text())
-    assert art["baseline"]["actual_billed"] == 3282, art["baseline"]
+    assert art["baseline"]["actual_billed"] == 3964, art["baseline"]
+    same = (first, last) == (MW.START, MW.END)
     assert art["baseline"]["actual_billed_window"] == dict(
-        want, same_window_as_model=False), art["baseline"]
-    assert art["window"]["start"][:10] == "2025-07-24", art["window"]
-    # the artifact labels its model dollars; the 2025-07-24..2026-07-23 window
-    # touches Jul 2025 .. Jul 2026 = 13 calendar months
+        want, same_window_as_model=same), art["baseline"]
+    assert art["window"]["start"][:10] == MW.START_ISO, art["window"]
+    # the artifact labels its model dollars; the calendar months the model
+    # window touches, counted from its two dates
+    months = (MW.END.year - MW.START.year) * 12 + MW.END.month - MW.START.month + 1
     assert art["settlement_modeled"] is False, art
-    assert "sum of the 13 signed monthly balances" in art["quantity_label"], art
+    assert f"sum of the {months} signed monthly balances" in art["quantity_label"], art
     assert "before settlement" in art["quantity_label"], art
     note = art["note"]
-    assert ("audited $3,282/yr (13 bill periods, 2025-06-27 through 2026-06-26, "
-            "not this model's window; data/electric_bill_summary.csv") in note, note
-    return ("the $3,282 actual and its 2025-06-27..2026-06-26 window are "
-            "derived from data/electric_bill_summary.csv (13 periods, "
-            "$3,282.22, 365 days), and the artifact's note states the window")
+    assert (f"audited $3,964/yr (12 bill periods, {first.isoformat()} through "
+            f"{last.isoformat()}") in note, note
+    assert "data/electric_bill_summary.csv" in note, note
+    # the note says the audit is another window exactly when it is
+    assert ("not this model's window" in note) is (not same), (same, note)
+    return (f"the $3,964 actual and its {first.isoformat()}..{last.isoformat()} window are "
+            "derived from data/electric_bill_summary.csv (12 periods, $3,964.13, 365 days), "
+            f"the artifact's note states the window, and same_window_as_model is {same}")
 
 
 @case
 def case_committed_scenario_b_counts_selected_and_moved_sessions_apart():
-    """Second review of issue #321: scenarios.b.sessions_moved held 456, the
-    sessions the seeded draw SELECTED; 123 of them moved energy. The two
-    counts are now separate keys. 456 and 123 are the review's own figures;
-    the moved count must also equal the placement trace's pool count."""
+    """Second review of issue #321: scenarios.b.sessions_moved once held the
+    sessions the seeded draw SELECTED, though fewer of them moved energy. The
+    two counts are separate keys. Neither is typed here: the selected count
+    must equal the assumptions block's own count, the moved count must equal
+    the placement trace's pool count, and moved < selected <= detected, with
+    the detected count equal to the detection block's sessions. The seeded
+    draw selects each session with probability 0.8, so the selected count must
+    lie within five standard deviations of 0.8 x detected."""
     art = json.loads((ROOT / "data" / "behavior_rebuild.json").read_text())
     b, ab = art["scenarios"]["b"], art["scenario_assumptions"]["b"]
-    assert b["sessions_selected"] == ab["sessions_selected"] == 456, b
-    assert b["sessions_moved"] == ab["shift_delay"]["pools_moved"] == 123, b
+    assert b["sessions_selected"] == ab["sessions_selected"], (b, ab["sessions_selected"])
+    assert b["sessions_moved"] == ab["shift_delay"]["pools_moved"], b
     assert b["sessions_moved"] < b["sessions_selected"] <= ab["sessions_detected"], b
-    return ("scenarios.b publishes 456 sessions selected by the draw and 123 "
-            "sessions with energy moved, as separate keys")
+    assert ab["sessions_detected"] == art["detection"]["sessions"], ab["sessions_detected"]
+    n = ab["sessions_detected"]
+    assert abs(b["sessions_selected"] - 0.8 * n) <= 5 * (n * 0.8 * 0.2) ** 0.5, (b, n)
+    return (f"scenarios.b publishes {b['sessions_selected']} sessions selected by the draw "
+            f"(of {n} detected) and {b['sessions_moved']} sessions with energy moved, as "
+            "separate keys")
 
 
 @case
@@ -1501,8 +1534,9 @@ def case_one_3kw_off_peak_interval_is_high_power_but_not_a_session():
 @case
 def case_committed_band_split_reconciles_with_the_published_shift():
     """The committed artifact against its OWN older fields, to 0.1 kWh of
-    rounding per added term, and against the review's figure: 1,707.5 kWh of
-    detected off-peak EV energy includes the 9pm-midnight hours."""
+    rounding per added term: the detected off-peak EV energy includes the
+    9pm-midnight hours, and the three detected bands add up to the detected
+    total."""
     art = json.loads((ROOT / "data" / "behavior_rebuild.json").read_text())
     split, det = art["ev_shift_band_split"], art["detection"]
     assert split["dollar_attribution"]["per_band_dollar_share"] == "not_determined"
@@ -1517,7 +1551,8 @@ def case_committed_band_split_reconciles_with_the_published_shift():
         assert s["kwh_placed_earlier_than_source"] == art["scenario_assumptions"][k][
             "shift_delay"]["kwh_placed_earlier_than_source"], k
     a = split["a"]["source_kwh_by_band"]
-    assert det["ev_kwh_offpeak"] == 1707.5, det
+    assert abs(det["ev_kwh_onpeak"] + det["ev_kwh_offpeak"] + det["ev_kwh_sop_already"]
+               - det["ev_kwh_total"]) <= 0.15, det
     assert a["on_peak"] == det["ev_kwh_onpeak"], a
     off = a["off_peak_9pm_to_midnight"] + a["off_peak_other_hours"]
     assert abs(off - det["ev_kwh_offpeak"]) <= 0.15, (off, det["ev_kwh_offpeak"])

@@ -6656,8 +6656,8 @@ def _export_value_bound(token, subject, rate, rate_name):
     bill them under.
 
     WHAT THE DAY-TYPE RULE IS WORTH, so nobody re-derives it as a rounding
-    argument: pricing all 365 days on the weekday schedule adds 0.75 cents at
-    either end (23.64 against 22.89 surplus, 26.47 against 25.72 netting) --
+    argument: pricing all 365 days on the weekday schedule adds 0.77 cents at
+    either end (23.44 against 22.67 surplus, 26.27 against 25.50 netting) --
     two decimals because at one the same delta prints as 0.7 on one end and
     0.8 on the other, and a reader checking the subtraction is owed digits
     that agree with the claim above them. That is
@@ -8816,9 +8816,22 @@ def _electrification_sequence(ctx):
                 f"{ {s: steps[s]['recorded'] for s in steps} }, which contradict each other")
         first, last = (_ENDGAME_STEP_LABEL[s] for s in ranking)
         ranked = f"By standalone simple payback {first} ranks ahead of {last}"
+    # The ranking is stated for one share. Where an illustrated share gives the
+    # other appliance the shorter payback, say so: the ranking is then not the
+    # same at every illustrated share.
+    other = ""
+    if all(steps[s]["years"] != inf for s in steps):
+        flipped = [s for s in scenarios
+                   if (s["wh_pb"] > furnace_pb) == (ranking[0] == "water_heater")
+                   and s["wh_pb"] != furnace_pb]
+        if flipped:
+            shares = _join_and([_share_text(s["share"]) for s in flipped])
+            noun = "share" if len(flipped) == 1 else "shares"
+            other = (f" At the illustrated {shares} {noun}, {last} has the shorter "
+                     "standalone payback.")
     return (f"the preferred installation order is not determined, because the record lacks "
             f"{missing}. {ranked}, on an unverified water-heater-share assumption; that is "
-            f"an annual comparison. On that ranking, {cross}")
+            f"an annual comparison. On that ranking, {cross}{other}")
 
 
 def _electrification_combined_payback(ctx):
@@ -10675,15 +10688,21 @@ def _plan_tool_gaps():
 def _plan_tool_gap_range(ctx):
     gaps = _plan_tool_gaps()
     low, high = min(gaps.values()), max(gaps.values())
-    if low <= 0:
-        raise SystemExit("report_tokens: PLAN_TOOL_GAP_RANGE sits in a sentence that says the "
-                          "modeled totals are above the tool's, and at least one is not "
-                          f"({ {p: round(g * 100, 2) for p, g in gaps.items()} })")
+    # The sentence names ONE direction, read from the signs. A set of gaps that
+    # straddles zero (or touches it) has no single direction to name.
+    if low > 0:
+        side = "above"
+    elif high < 0:
+        side, low, high = "below", -high, -low
+    else:
+        raise SystemExit("report_tokens: PLAN_TOOL_GAP_RANGE sits in a sentence that puts the "
+                          "modeled totals on one side of the tool's, and they are not all on "
+                          f"one side ({ {p: round(g * 100, 2) for p, g in gaps.items()} })")
     count = _COUNT_WORDS.get(len(gaps))
     if count is None:
         raise SystemExit("report_tokens: PLAN_TOOL_GAP_RANGE has no count word for "
                           f"{len(gaps)} overlapping plans")
-    return (f"{low * 100:.1f}% to {high * 100:.1f}% above the tool totals on the "
+    return (f"{low * 100:.1f}% to {high * 100:.1f}% {side} the tool totals on the "
             f"{count} overlapping plans")
 
 
@@ -11558,7 +11577,7 @@ def _crossover_sentences(token, rob, scenarios, furnace_pb):
                     or (s["share"] < share - _SHARE_SLACK and s["wh_pb"] < furnace_pb)):
                 refuse(f"at the illustrated {_share_text(s['share'])} share the water "
                        f"heater's payback is {s['wh_pb']!r}, on the wrong side of that crossing")
-        return (f"the two standalone paybacks are equal at a {_share_text(share)} water-heater "
+        return (f"the two standalone paybacks are equal at {_a_or_an(share * 100)} {_share_text(share)} water-heater "
                 "share. That crossover ranks standalone paybacks; it does not establish an "
                 "installation order.")
     if outcome == _CROSSOVER_ENDPOINT_TIE:
@@ -12158,6 +12177,14 @@ _tok("EXPANSION_HEADROOM_LIMIT", phrase=True, kind="derived", get=_expansion_hea
 
 
 # ---- the archived charger comparison, with the detector it was recorded on ---
+def _iso_day(value):
+    """A date from an ISO day string, or None when it is not one."""
+    try:
+        return dt.date.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
 def _ev_charger_comparison(ctx):
     """The wall-charger check, labeled with the detector run that produced it.
 
@@ -12179,12 +12206,20 @@ def _ev_charger_comparison(ctx):
     matches = compared.get("archived_record_matches_current_detector")
     figures = (clean.get("charger_kwh"), clean.get("detector_kwh"), clean.get("agreement"),
                clean.get("daily_correlation_r"), clean.get("mean_abs_daily_diff_kwh"))
-    ok = (status in ("available", "unavailable") and isinstance(matches, bool)
-          and isinstance(stored, dict) and isinstance(current, dict) and recorded == stored
+    # The record and the current detector cover two periods: the artifact then
+    # carries no match flag at all, and states both periods instead.
+    captured = _iso_day((compared.get("stored_period") or {}).get("captured"))
+    year_end = _iso_day((compared.get("current_period") or {}).get("end"))
+    two_periods = (status == "different_periods" and matches is None
+                   and captured is not None and year_end is not None
+                   and year_end > captured)
+    ok = (isinstance(stored, dict) and isinstance(current, dict) and recorded == stored
           and _finite(*figures, stored.get("sessions"), current.get("sessions"))
           and min(figures) > 0
-          # One derived from the other: the record matches only on equal figures.
-          and matches == (stored == current))
+          and (two_periods
+               or (status in ("available", "unavailable") and isinstance(matches, bool)
+                   # One derived from the other: the record matches only on equal figures.
+                   and matches == (stored == current))))
     if not ok:
         raise SystemExit(
             f"report_tokens: {token} states the archived charger comparison and the "
@@ -12202,6 +12237,13 @@ def _ev_charger_comparison(ctx):
     wall = (doc.get("ev_fleet") or {}).get("wall_charger_daily") or {}
     if str(wall.get("tail_note", "")).strip():
         tail += " The record limits this comparison to its clean window and excludes later rows."
+    if two_periods:
+        return (f"{head}the detector run of {stored['sessions']:,} sessions that the record "
+                f"was made against: {tail} The record was captured on {_long_date(captured)}. "
+                f"The model year ends on {_long_date(year_end)} and holds days that the record "
+                "does not, so the record is not compared with the model year's "
+                f"{current['sessions']:,}-session detector run. Agreement for that run is "
+                "not determined.")
     if matches:
         return (f"{head}a detector run of {stored['sessions']:,} sessions, the same session "
                 f"count and energy as the current detector: {tail}")
@@ -12214,7 +12256,11 @@ _tok("EV_CHARGER_COMPARISON", phrase=True, kind="derived", get=_ev_charger_compa
      sources=["data/extra_results.json:ev_fleet.wall_charger_daily.clean_window_jul1_20",
               "data/extra_results.json:ev_fleet.wall_charger_daily.tail_note",
               "data/extra_results.json:provenance.keys.ev_fleet.recorded_against_detector",
-              "data/extra_results.json:provenance.ev_fleet_detector_comparison"])
+              "data/extra_results.json:provenance.ev_fleet_detector_comparison",
+              "data/extra_results.json:provenance.ev_fleet_detector_comparison."
+              "stored_period.captured",
+              "data/extra_results.json:provenance.ev_fleet_detector_comparison."
+              "current_period.end"])
 
 
 # ---------------------------------------------------------------------------

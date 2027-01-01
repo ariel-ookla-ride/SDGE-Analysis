@@ -25,7 +25,7 @@ Method:
      calendar year, so that year is valued day by day from dated daily production
      (data/pvoutput_daily.csv): days before the change date at the old-structure
      value, days from it on at the current-structure value. The script fails closed
-     if the dated series does not cover that year or does not sum to its PROD entry.
+     if the dated series does not cover that year or does not sum to its table entry.
   3. Crossovers: cumulative value vs invoice gross, and vs invoice x 0.70 (30% federal
      ITC for 2019 systems). Each states its margin against the target. A crossing
      inside a year with dated daily production from January 1 carries the calendar
@@ -45,7 +45,7 @@ Method:
 If the raw inputs (usage.csv + samA.csv/samB.csv) are present in the working directory,
 BLENDED_OLD / BLENDED_NEW are DERIVED by derive_blended(); otherwise the last derived
 values are used as fallbacks (and labeled as such). Derived reference values:
-no-solar counterfactual $9,853/yr, blended new-TOU 0.3011, old-TOU 0.4224.
+no-solar counterfactual $9,405/yr, blended new-TOU 0.3006, old-TOU 0.4227.
 
 When the values are derived (not fallback), the results are also written atomically
 to data/lifetime_payback.json -- the committed artifact the report's lifetime-payback
@@ -72,37 +72,51 @@ import os
 import numpy as np
 import pandas as pd
 import household as hh
+import model_window as MW   # the model window, set in ONE place
 
 INVOICE = float(hh.get("solar.install_invoice_usd"))
 PAID = str(hh.get("solar.install_paid_date"))       # month the invoice was paid
 PTO = str(hh.get("household.pto_date"))             # permission-to-operate date
 ITC = 0.30   # federal residential ITC rate for 2019-vintage systems (public constant)
 
-# ---- REPLACE FOR YOUR HOUSE: per-year measured production, kWh -------------------
-# Provenance: this house's solar-monitoring yearly production records. ALWAYS used
-# (it is the value table the payback is computed over); the final partial year is
-# production to date. 2026 = Jan 1 - Jul 23.
-PROD = {2020: 17373, 2021: 17421, 2022: 17749, 2023: 15570, 2024: 16654,
-        2025: 16509, 2026: 9893}
+# ---- per-year measured production, kWh: DERIVED, not typed --------------------
+# The value table the payback is computed over. production_table() builds it
+# from two committed records of this house's solar-monitoring production:
+#   * every complete calendar year: data/pvoutput_yearly_2020-2025.csv
+#     (kwh_generated, rounded to whole kWh);
+#   * the final, partial year: the dated daily series data/pvoutput_daily.csv,
+#     summed from January 1 through the model window's last day
+#     (model_window.END), rounded to whole kWh. The series must cover every one
+#     of those days or the run stops: a partial-year total cannot be read off
+#     a series with a gap.
+# A moved model window therefore moves the partial-year entry with the daily
+# series; nothing here is restated by hand. year_days() still checks a dated
+# year against its table entry, which is an independent check wherever the
+# entry comes from the yearly file and a consistency check for the partial year.
+YEARLY_PRODUCTION = "pvoutput_yearly_2020-2025.csv"
 
 # ---- REPLACE FOR YOUR UTILITY: average residential rate index, cents/kWh ---------
 # Provenance: published SDG&E average residential rate history (approximate).
 # ALWAYS used, to deflate today's blended $/kWh back to each historical year.
-# Must contain every year in PROD, including the window-end year it normalizes to.
+# TYPED, because no committed data file carries a rate history to derive it from.
+# Must contain every year in the production table, including the window-end
+# year it normalizes to.
 RATE_IDX = {2020: 32, 2021: 34, 2022: 37, 2023: 41, 2024: 44, 2025: 46, 2026: 48}
 
 # ---- REPLACE FOR YOUR HOUSE: fallback blended values, $/kWh ----------------------
 # Provenance: the last derive_blended() run on this house's raw data. Used ONLY
 # when usage.csv + samA.csv + samB.csv are absent; when they are present the
 # blended values are derived from them and these constants are ignored.
-FALLBACK_OLD = 0.4224   # TOU structure before TOU_CHANGE_DATE
-FALLBACK_NEW = 0.3011   # current TOU structure
+FALLBACK_OLD = 0.4227   # TOU structure before TOU_CHANGE_DATE
+FALLBACK_NEW = 0.3006   # current TOU structure
 
-# ---- REPLACE FOR YOUR HOUSE: analysis-window end (exclusive), YYYY-MM-DD ---------
-# Provenance: day after the last full day in this house's Green Button export.
-# ALWAYS used: it sets the rolling-365-day derivation window, and its year is the
-# "current year" the rate index normalizes to.
-WINDOW_END = "2026-07-24"
+# ---- analysis-window end (exclusive), YYYY-MM-DD ---------------------------------
+# Set in ONE place, analysis/model_window.py: the day after the model window's
+# last day. ALWAYS used: it sets the rolling derivation window (the model
+# window's own day count), and its year is the "current year" the rate index
+# normalizes to.
+WINDOW_END = MW.END_EXCLUSIVE_ISO
+WINDOW_DAYS = MW.DAYS
 
 # Day the current TOU windows took effect on this account's statements: the same
 # date as tou_audit.MIDDAY_SOP_START, which data/tou_audit_summary.json records as
@@ -130,7 +144,8 @@ ROUNDING_NOTE = ("every dollar figure is rounded once, to the nearest dollar, fr
                  "its unrounded value; a margin is the unrounded cumulative value "
                  "minus the unrounded target, then rounded, so whole-dollar figures "
                  "need not add up exactly")
-# PROD holds whole kWh, so a dated series for the same year agrees within rounding.
+# The production table holds whole kWh, so a dated series for the same year
+# agrees with its entry within rounding.
 DATED_TOLERANCE_KWH = 1.0
 
 def _per_old(hour, month, off_peak_day, march_april_midday=True):
@@ -162,7 +177,7 @@ def derive_blended(usage_csv="usage.csv", sam_full_year="samB.csv",
     truncated-but-contiguous input can never shrink the basis silently."""
     import rates as R
     end = pd.Timestamp(window_end)
-    win_start = end - pd.Timedelta(days=365)
+    win_start = end - pd.Timedelta(days=WINDOW_DAYS)
     # with-solar year (Green Button)
     df = pd.read_csv(usage_csv, skiprows=13); df.columns = [c.strip() for c in df.columns]
     # First pass, whole file against its OWN extent: the export spans eras rather
@@ -348,6 +363,53 @@ def crossing_date_bounds(dated, year, through, annual_kwh, kwh_at_crossing):
             "not_after": str(latest) if latest < days[-1] else None}
 
 
+def production_table(data_dir, through, dated=None):
+    """{year: whole kWh} for every year of the value table: the complete
+    calendar years from data/YEARLY_PRODUCTION and the year of `through` (the
+    model window's last day) from the dated daily series, January 1 through
+    `through`. Fails closed (SystemExit) on a missing or unreadable yearly
+    file, a duplicate year, a yearly row for the partial year or later, a gap
+    between the last complete year and the partial year, or a daily series
+    that does not cover every day from January 1 through `through`."""
+    path = os.path.join(str(data_dir), YEARLY_PRODUCTION)
+    if not os.path.exists(path):
+        raise SystemExit(f"yearly production not found: {path}")
+    table = {}
+    with open(path, newline="") as fh:
+        for row in csv.DictReader(fh):
+            try:
+                year, kwh = int(row["year"]), float(row["kwh_generated"])
+            except (KeyError, TypeError, ValueError):
+                raise SystemExit(f"{path}: unreadable yearly production row {row}")
+            if year in table or not (kwh >= 0) or kwh == float("inf"):
+                raise SystemExit(f"{path}: duplicate year or invalid kWh at {year}")
+            table[year] = int(round(kwh))
+    if not table:
+        raise SystemExit(f"{path}: no yearly production rows")
+    if max(table) >= through.year:
+        raise SystemExit(
+            f"{path} holds a row for {max(table)}, and the model window ends in "
+            f"{through.year}: that year is production to date and comes from the "
+            f"dated daily series, not from a yearly total")
+    if max(table) != through.year - 1 or sorted(table) != list(range(min(table), max(table) + 1)):
+        raise SystemExit(
+            f"{path} holds the years {sorted(table)}; the value table needs every "
+            f"year through {through.year - 1} with no gap")
+    if dated is None:
+        dated = load_dated_production(os.path.join(str(data_dir), DATED_PRODUCTION))
+    day, total = dt.date(through.year, 1, 1), 0.0
+    while day <= through:
+        if day not in dated:
+            raise SystemExit(
+                f"{DATED_PRODUCTION} does not cover {day}: production to date for "
+                f"{through.year} (January 1 through {through}) cannot be summed "
+                f"from a series with a gap")
+        total += dated[day]
+        day += dt.timedelta(days=1)
+    table[through.year] = int(round(total))
+    return table
+
+
 def year_days(dated, year, through, expected_kwh):
     """[(day, kWh)] for every day of `year` up to `through`, or None when the
     dated series does not cover that span without a gap from January 1.
@@ -392,7 +454,9 @@ def cumulative_table(blended_old, blended_new, cur_year, data_through, dated,
     `exact_margins`, when a dict is passed, receives {target name: unrounded
     cumulative value minus unrounded target}. It is not part of the result and
     is never written to the artifact; gross_recovery() decides on it."""
-    prod = PROD if prod is None else prod
+    if prod is None:
+        raise SystemExit("cumulative_table: no production table given; build it "
+                         "with production_table()")
     rate_idx = RATE_IDX if rate_idx is None else rate_idx
     invoice = INVOICE if invoice is None else invoice
     through = dt.date.fromisoformat(data_through)
@@ -663,8 +727,9 @@ if __name__ == "__main__":
     dated = merge_dated_production(
         load_dated_production(data_dir / DATED_PRODUCTION),
         load_dated_production(data_dir / PARTIAL_DATED_PRODUCTION))
+    PROD = production_table(data_dir, dt.date.fromisoformat(data_through), dated)
     years, crossings = cumulative_table(BLENDED_OLD, BLENDED_NEW, cur_year,
-                                        data_through, dated)
+                                        data_through, dated, prod=PROD)
     change_days = year_days(dated, TOU_CHANGE_DATE.year,
                             dt.date.fromisoformat(data_through),
                             PROD[TOU_CHANGE_DATE.year])
@@ -695,7 +760,8 @@ if __name__ == "__main__":
         # fallback run would just launder the previous run's values through a
         # fresh timestamp. Written atomically, section-9 style.
         alt_years, alt_crossings = cumulative_table(BLENDED_OLD_ALT, BLENDED_NEW,
-                                                    cur_year, data_through, dated)
+                                                    cur_year, data_through, dated,
+                                                    prod=PROD)
         audit_path = data_dir / AUDIT_SUMMARY
         if not audit_path.exists():
             raise SystemExit(f"bill audit summary not found: {audit_path}")
@@ -710,7 +776,7 @@ if __name__ == "__main__":
                 "earliest": str(first), "latest": str(last_day),
                 "cases": change_date_cases(old_value, BLENDED_NEW, cur_year,
                                            data_through, dated, first, last_day,
-                                           exact=exact_margins[key])}
+                                           exact=exact_margins[key], prod=PROD)}
         through_day = dt.date.fromisoformat(data_through)
         # The decision uses the unrounded margins and threshold; the artifact
         # stores each rounded once (ROUNDING_NOTE).
@@ -736,7 +802,7 @@ if __name__ == "__main__":
               f"{summary['recovery_date_established']}")
         out = {
             "basis": ("blended $/kWh derived from usage.csv + samA/samB over the "
-                      f"rolling 365 days ending {WINDOW_END}; historical years "
+                      f"rolling {WINDOW_DAYS} days ending {MW.END_ISO}; historical years "
                       "deflated by the published average-rate index; production "
                       "table from monitoring records; production before "
                       f"{TOU_CHANGE_DATE} valued at the old-structure blended $/kWh "

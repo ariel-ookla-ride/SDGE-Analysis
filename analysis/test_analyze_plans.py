@@ -9,9 +9,9 @@ intervals, so every expected dollar below is paper arithmetic on the published
 scripts or from data/plan_results.csv.
 
 THE FIXTURE (all dates are non-holiday Wednesdays; kWh per 15-minute interval)
-  A  2025-08-13 17:00  import 4            summer, on-peak
-  B  2025-08-13 12:00  import 1, export 3  summer, super-off-peak (2-period: off)
-  E  2025-09-10 02:00..02:45  import 100 x 4 = 400   summer, super-off-peak
+  A  2026-08-12 17:00  import 4            summer, on-peak
+  B  2026-08-12 12:00  import 1, export 3  summer, super-off-peak (2-period: off)
+  E  2026-09-09 02:00..02:45  import 100 x 4 = 400   summer, super-off-peak
   C  2026-01-14 02:00..03:00  import 100 x 5 = 500   winter, super-off-peak
   D  2026-02-11 12:00  export 5            winter, super-off-peak
   Imports total 905 kWh; exports total 8 kWh.
@@ -37,8 +37,8 @@ THE PAPER BILL
     D -5 x 0.39406 = -1.97030; energy 373.58661
     Baseline credit, -0.10663 per kWh on the positive calendar-month net, capped at
     130% of the COASTAL basic allowance (summer 9.0, winter 9.2 kWh/day):
-      Aug 2025  net 2 (4 + 1 - 3), cap 1.3 x 9.0 x 31 = 362.70  ->   2.00 kWh
-      Sep 2025  net 400,           cap 1.3 x 9.0 x 30 = 351.00  -> 351.00 kWh
+      Aug 2026  net 2 (4 + 1 - 3), cap 1.3 x 9.0 x 31 = 362.70  ->   2.00 kWh
+      Sep 2026  net 400,           cap 1.3 x 9.0 x 30 = 351.00  -> 351.00 kWh
       Jan 2026  net 500,           cap 1.3 x 9.2 x 31 = 370.76  -> 370.76 kWh
       Feb 2026  net -5                                           ->   0 kWh
       723.76 kWh x -0.10663 = -77.1745288
@@ -60,12 +60,12 @@ THE NBC ALGEBRA (issue #321; two more one-cell years, EV-TOU-5 / CEA, no relief)
   Summer on-peak cell: r = 0.31711 + 0.00591 + 0.02828 + 0.51684 = 0.86814,
   n = 0.02099, r - n = 0.84715. The code prices a cell as I x r - E x (r - n).
 
-  ONE_KWH   2025-08-13 17:00  import 1, no export anywhere in the year.
+  ONE_KWH   2026-08-12 17:00  import 1, no export anywhere in the year.
     energy 1 x 0.86814 = 0.86814 -> 0.87; total 0.86814 + 289.60195 = 290.47
     "Net at the full rate plus NBC on every imported kWh" gives
     1 x 0.86814 + 1 x 0.02099 = 0.88913 -> 0.89. The description is wrong.
 
-  ONE_CELL  2025-08-13 17:00  import 100;  2025-08-14 17:00  export 40
+  ONE_CELL  2026-08-12 17:00  import 100;  2026-08-13 17:00  export 40
     (two Wednesday/Thursday intervals of the same month and TOU period)
     code:                 100 x 0.86814 - 40 x 0.84715 = 86.814 - 33.886 = 52.928
     (I-E)(r-n) + I n:     60 x 0.84715 + 100 x 0.02099 = 50.829 + 2.099  = 52.928
@@ -91,37 +91,36 @@ import rates as R  # noqa: E402  (slot scaffolding for the coverage check only)
 
 ANALYSIS = pathlib.Path(__file__).resolve().parent
 ROOT = ANALYSIS.parent
-WINDOW_START = dt.date(2025, 7, 24)
-WINDOW_DAYS = 365
+import model_window as MW  # noqa: E402  (the fixture moves with the model window)
 
 # (date, hour) -> (import kWh, export kWh)
 FIXTURE = {
-    (dt.date(2025, 8, 13), 17.0): (4.0, 0.0),
-    (dt.date(2025, 8, 13), 12.0): (1.0, 3.0),
+    (dt.date(2026, 8, 12), 17.0): (4.0, 0.0),
+    (dt.date(2026, 8, 12), 12.0): (1.0, 3.0),
     (dt.date(2026, 2, 11), 12.0): (0.0, 5.0),
 }
 for _h in (2.0, 2.25, 2.5, 2.75):
-    FIXTURE[(dt.date(2025, 9, 10), _h)] = (100.0, 0.0)
+    FIXTURE[(dt.date(2026, 9, 9), _h)] = (100.0, 0.0)
 for _h in (2.0, 2.25, 2.5, 2.75, 3.0):
     FIXTURE[(dt.date(2026, 1, 14), _h)] = (100.0, 0.0)
 
 # The two NBC-algebra years (module docstring, THE NBC ALGEBRA).
-ONE_KWH = {(dt.date(2025, 8, 13), 17.0): (1.0, 0.0)}
-ONE_CELL = {(dt.date(2025, 8, 13), 17.0): (100.0, 0.0),
-            (dt.date(2025, 8, 14), 17.0): (0.0, 40.0)}
+ONE_KWH = {(dt.date(2026, 8, 12), 17.0): (1.0, 0.0)}
+ONE_CELL = {(dt.date(2026, 8, 12), 17.0): (100.0, 0.0),
+            (dt.date(2026, 8, 13), 17.0): (0.0, 40.0)}
 
 COASTAL_CREDIT = -77.17
 INLAND_CREDIT = -84.12
 TIERED = {"TOU-DR1", "TOU-DR2", "TOU-DR-P"}
 
 
-def _write_usage(path, fixture=None):
+def _write_usage(path, fixture, start_day, days):
     fixture = FIXTURE if fixture is None else fixture
     lines = ["synthetic header line"] * 13
     lines.append("Meter Number,Date,Start Time,Duration,Consumption,Generation,Net")
     placed = 0
-    for i in range(WINDOW_DAYS):
-        day = WINDOW_START + dt.timedelta(days=i)
+    for i in range(days):
+        day = start_day + dt.timedelta(days=i)
         for h in R.expected_day_hours(day):
             imp, exp = fixture.get((day, h), (0.0, 0.0))
             placed += (day, h) in fixture
@@ -137,9 +136,9 @@ def _write_usage(path, fixture=None):
 _RUNS = {}
 
 
-def _run(script, artifact, fixture=None, key=None):
+def _run(script, artifact, fixture=None, key=None, window=None):
     """Run one script in a throwaway root; return {(plan, provider): row}."""
-    cache = (script, key)
+    cache = (script, key, window)
     if cache not in _RUNS:
         with tempfile.TemporaryDirectory() as td:
             tmp = pathlib.Path(td)
@@ -147,11 +146,21 @@ def _run(script, artifact, fixture=None, key=None):
             (tmp / "data").mkdir()
             for f in ANALYSIS.glob("*.py"):
                 shutil.copy(f, tmp / f.name)
-            _write_usage(tmp / "usage.csv", fixture)
+            start, end = window or (MW.START, MW.END)
+            if window:
+                # Change only the two inputs of the sandbox's model_window.py.
+                module = tmp / "model_window.py"
+                src = module.read_text()
+                for name, date in (("START", start), ("END", end)):
+                    src = re.sub(rf"^{name} = .*", f"{name} = dt.date.fromisoformat('{date}')",
+                                 src, flags=re.M)
+                module.write_text(src)
+            _write_usage(tmp / "usage.csv", fixture, start, MW.days_in_window(start, end))
             r = subprocess.run([sys.executable, script], cwd=tmp,
                                capture_output=True, text=True, timeout=900)
             assert r.returncode == 0, (r.stderr or r.stdout)[-600:]
-            with open(tmp / "data" / artifact, newline="") as fh:
+            output, = (tmp / "data").glob(artifact)
+            with open(output, newline="") as fh:
                 _RUNS[cache] = {(row["plan"], row["provider"]): row
                                 for row in csv.DictReader(fh)}
     return _RUNS[cache]
@@ -255,6 +264,21 @@ def case_cell_cost_equals_both_correct_forms_and_not_the_double_count():
             "(I-E)r + E*n, and not the $54.19 of (I-E)r + I*n")
 
 
+def case_observed_holiday_and_fixed_charge_follow_the_model_window():
+    """July 4 falls on Sunday. Monday takes weekend hours, Tuesday does not."""
+    monday, tuesday = dt.date(2027, 7, 5), dt.date(2027, 7, 6)
+    fixture = {(monday, 8.0): (1, 0), (tuesday, 8.0): (1, 0)}
+    scripts = sorted(ANALYSIS.glob("analyze*.py"))
+    assert scripts
+    for script in scripts:
+        rows = _run(script.name, "plan_results*.csv", fixture, window=(monday, tuesday))
+        row = rows["EV-TOU-5", "SDGE"]  # bundled, so neither run gets the CEA credit
+        # Two 8 a.m. imports at the summer super-off-peak and off-peak rates.
+        assert _money(row, "energy") == round(0.12852 + 0.49613, 2), (script, row)
+        assert _money(row, "fixed") == round(2 * 0.79343, 2), (script, row)
+    return "the plan scripts observe Monday July 5 and bill only the two modeled days"
+
+
 def case_docstrings_state_the_netting_identity_without_the_double_count():
     """Both scripts must carry the two correct readings and must not assert the
     double-counting one as an equivalence."""
@@ -307,6 +331,7 @@ CASES = [
     case_relief_variant_uses_the_same_coastal_allowance,
     case_one_imported_kwh_costs_the_full_rate_once,
     case_cell_cost_equals_both_correct_forms_and_not_the_double_count,
+    case_observed_holiday_and_fixed_charge_follow_the_model_window,
     case_docstrings_state_the_netting_identity_without_the_double_count,
     case_declared_allowance_is_the_sourced_coastal_row,
 ]

@@ -8,7 +8,7 @@ Consumption channel. The 496 kWh change is a target for this model, not a
 measured increase in physical gross imports.
 
 This study uses daily production and daily temperature records for the fixed
-July 24, 2025-July 23, 2026 window. Longer production and hourly weather history
+model window (analysis/model_window.py). Longer production and hourly weather history
 exist in the live project; they need aligned quality checks before another
 study window. The saved SAM files each contain one kWh column and 8,760 rows.
 They do not establish independent consumption CTs, the sensing point, or the
@@ -114,12 +114,83 @@ P26_END = dt.date(2026, 6, 26)
 TEMPLATE_START = dt.date(2026, 5, 25)
 TEMPLATE_END = dt.date(2026, 6, 25)
 
-# The trailing-year window analysis/soiling_analysis.py itself uses for its
-# daily production/weather record -- reused here for consistency, not
-# reinvented. Other collected history needs aligned quality checks before
-# it can support a different window.
-TRAILING_START = dt.date(2025, 7, 24)
-TRAILING_END = dt.date(2026, 7, 23)
+# Production uses the model year. The temperature fit also needs the
+# rain-gauge record and is limited to its overlap with that year.
+import model_window as MW  # noqa: E402
+
+
+def soiling_record_period(soiling):
+    """What this script takes from data/soiling_results.json, and for which
+    period that artifact was built.
+
+    ONLY the 2024 cleaning-event block (sanity_check_2024_cleaning) is read: a
+    dated single event with its own control years. The artifact's model-year
+    figures (its soiling rate, its rain events, its annual economics) are NOT
+    read. The soiling study keeps its own window until it is rerun, so that
+    window can differ from this script's model window; when it does, the
+    artifact says so, names both, and states that nothing built on the
+    soiling study's window is used here.
+
+    Returns {"record": {...}, "sentence": text to append to the basis}."""
+    window = soiling.get("meta", {}).get("window")
+    event = soiling.get("sanity_check_2024_cleaning", {}).get("cleaning_date")
+    try:
+        first, last = (dt.date.fromisoformat(str(x)[:10]) for x in window)
+    except (TypeError, ValueError):
+        return {"record": {"soiling_study_window": "not stated in data/soiling_results.json",
+                           "model_window": [MW.START_ISO, MW.END_ISO],
+                           "same_window_as_model": "not determined",
+                           "block_read": "sanity_check_2024_cleaning",
+                           "event_date": event},
+                "sentence": (" data/soiling_results.json states no study window; only "
+                             "its 2024 cleaning-event block is read here.")}
+    same = (first, last) == (MW.START, MW.END)
+    record = {"soiling_study_window": [first.isoformat(), last.isoformat()],
+              "model_window": [MW.START_ISO, MW.END_ISO],
+              "same_window_as_model": same,
+              "block_read": "sanity_check_2024_cleaning",
+              "event_date": event}
+    if same:
+        return {"record": record, "sentence": ""}
+    return {"record": record,
+            "sentence": (
+                f" data/soiling_results.json is the soiling study's record for its own "
+                f"window, {first.isoformat()}..{last.isoformat()}; it is not regenerated "
+                f"for this model year ({MW.SPAN_COMPACT}). Only its 2024 cleaning-event "
+                "block is read here; no figure built on the soiling study's window (its "
+                "soiling rate, rain events or annual economics) is used.")}
+
+
+def _soiling_source_label():
+    """The data_sources suffix for the soiling artifact: its own window, when
+    that is not the model window."""
+    path = DATA / "soiling_results.json"
+    if not path.exists():
+        return ""
+    record = soiling_record_period(json.loads(path.read_text()))["record"]
+    if record["same_window_as_model"] is True:
+        return ""
+    window = record["soiling_study_window"]
+    stated = "..".join(window) if isinstance(window, list) else window
+    return (f"; only its 2024 cleaning-event block is read; the artifact's own study "
+            f"window is {stated}, not the model window")
+
+
+def _export_span():
+    """`<first day>..<last day>` of the meter export, read from the bill
+    audit's published coverage record (data/tou_audit_summary.json, which
+    reads the same usage.csv), never typed. Fails closed without it."""
+    path = DATA / "tou_audit_summary.json"
+    try:
+        cov = json.loads(path.read_text())["coverage"]
+        return f"{cov['interval_start']}..{cov['interval_end']}"
+    except (OSError, KeyError, ValueError) as e:
+        raise SystemExit(
+            f"gross_import_decomposition.py: cannot read the meter-export span "
+            f"from {path} ({e!r}); run tou_audit.py first")
+
+TRAILING_START = MW.START
+TRAILING_END = MW.END
 
 ARRAY_KW = 10.05  # nameplate, matches soiling_analysis.py's own meta and index.html
 
@@ -282,7 +353,7 @@ def production_block():
         "estimate_basis": (
             "ESTIMATED, not measured for this comparison window: "
             "pvoutput_daily.csv and enphase_daily_production.csv both start "
-            "2025-07-24. Earlier daily samples in cleaning_study_daily.csv "
+            f"{MW.START_ISO}. Earlier daily samples in cleaning_study_daily.csv "
             "support the cleaning study but do not cover May-June 2024. Estimated as "
             "a PER-DAY seasonal-rate index: (this 29-day 2026 window's own "
             "average daily output) / (the trailing year's own average daily "
@@ -888,7 +959,7 @@ def ev_block(cons):
         "true_share_of_increase": "NOT DETERMINED",
         "caveat": (
             "The canonical usage.csv input used by this study covers "
-            "2025-06-27..2026-07-26. It does not reach May/June 2024, so "
+            f"{_export_span()}. It does not reach May/June 2024, so "
             "detect_sessions cannot run on the 2024 comparison period at "
             "all. Because measured EV charging in the 2026 window "
             f"({round(ev_total, 0)} kWh) is itself larger than the entire "
@@ -944,6 +1015,7 @@ def degradation_block():
     soiling = json.loads((DATA / "soiling_results.json").read_text())
     sanity = soiling.get("sanity_check_2024_cleaning", {})
     single_event_swing_pct = sanity.get("known_cleaning_gain_pct")
+    soiling_period = soiling_record_period(soiling)
 
     peak_to_trough_pct = (max(eff.values()) - min(eff.values())) / min(eff.values()) * 100
 
@@ -991,7 +1063,9 @@ def degradation_block():
             "production and control years; attribution to cleaning is not "
             "a direct meter measurement. It is reused read-only from "
             "analysis/soiling_analysis.py, never recomputed here, and does "
-            "not establish a full-year correction or bound."),
+            "not establish a full-year correction or bound."
+            + soiling_period["sentence"]),
+        "single_event_soiling_source_period": soiling_period["record"],
         # WHICH OF THE REPORT'S CLAIMS IS STILL SOMETHING TO RECONCILE AGAINST.
         # This block used to pin the report's naive band as a hand-typed
         # "existing_report_naive_range_pct_per_yr": [1.3, 1.7] literal, from
@@ -1087,13 +1161,32 @@ def degradation_block():
 # ---------------------------------------------------------------------------
 def temperature_sensitivity_block():
     pv = _sa.load_pvoutput(DATA / "pvoutput_daily.csv")
-    rows = _sa.flag_clear_days(_sa.build_table(pv, TRAILING_START, TRAILING_END))
-
     tw = pd.read_csv(DATA / "weather_daily_tmean.csv")
     tw.columns = ["date", "tmean_f"]
     tw["date"] = pd.to_datetime(tw["date"]).dt.date
     tmean_by_date = dict(zip(tw["date"], tw["tmean_f"]))
+    start, end = max(TRAILING_START, _sa.RAIN_START), min(TRAILING_END, _sa.RAIN_END)
+    if start > end:
+        raise SystemExit("temperature sensitivity needs rain observations in the model year")
+    return _fit_temperature(pv, tmean_by_date, start, end)
 
+
+def archived_temperature_check():
+    pv, tmean = {}, {}
+    with (DATA / "soiling_production.csv").open(newline="") as src:
+        for row in csv.DictReader(src):
+            day = dt.date.fromisoformat(row["date"])
+            if day != _sa.RAIN_START + dt.timedelta(days=len(pv)) or day > _sa.RAIN_END:
+                raise SystemExit("expected one temperature per rain-study day")
+            pv[day], tmean[day] = float(row["pvoutput_kwh"]), float(row["tmean_f"])
+    if _sa.RAIN_END not in tmean or not all(map(math.isfinite, tmean.values())):
+        raise SystemExit("incomplete rain-study temperature record")
+    return _fit_temperature(pv, tmean, _sa.RAIN_START, _sa.RAIN_END)
+
+
+def _fit_temperature(pv, tmean_by_date, start, end):
+    # Clip before the rolling clear-day filter so later days cannot affect the fit.
+    rows = _sa.flag_clear_days(_sa.build_table(pv, start, end))
     X, y = [], []
     for r in rows:
         if not r["clear"]:
@@ -1116,7 +1209,7 @@ def temperature_sensitivity_block():
 
     return {
         "n_clear_days_used": len(y),
-        "window": [str(TRAILING_START), str(TRAILING_END)],
+        "window": [str(start), str(end)],
         "regressors": ["intercept", "sin(annual)", "cos(annual)", "sin(semiannual)",
                       "cos(semiannual)", "days_since_rain", "tmean_degF"],
         "coef_pct_change_per_degF": round(pct_per_degf, 4),
@@ -1125,26 +1218,19 @@ def temperature_sensitivity_block():
         "p_value": float(f"{p:.3g}"),
         "dof": dof,
         "basis": (
-            "OLS on log(clear-sky-normalized daily performance) over the one "
-            "trailing year with both daily production AND daily ambient "
-            "temperature (Open-Meteo, data/weather_daily_tmean.csv), "
+            "OLS on log(clear-sky-normalized daily performance) over the "
+            "overlap of the study period, rain record, daily production and "
+            "daily mean ambient temperature (Open-Meteo), "
             "controlling for calendar season (harmonics) and days-since-rain "
             "(soiling) the same way analysis/soiling_analysis.py's own "
             "regression does -- reused method (ols(), t_pvalue(), "
             "days_since_rain(), build_table(), flag_clear_days() are all "
             "imported read-only from that module), one added regressor."),
         "caveat": (
-            "This is AMBIENT daily-MEAN temperature, not measured cell "
-            "temperature, and the magnitude is smaller than the commonly "
-            "cited manufacturer cell-temperature coefficient (~-0.35%/degC "
-            "above 25degC STC) for exactly that reason -- ambient tmean "
-            "damps the true midday cell-temperature swing. Same DIRECTION "
-            "(negative), different magnitude scale; do not compare the two "
-            "numbers as if they measured the same physical quantity. This "
-            "regression uses the fixed daily study inputs. Other collected "
-            "weather history needs aligned quality checks before use, so "
-            "this is a magnitude check for the study year, not a "
-            "correction applied to the multi-year degradation trend."),
+            "This fit uses daily mean ambient temperature, "
+            "not measured cell temperature. It cannot establish the panel "
+            "temperature coefficient (~-0.35%/degC above 25degC STC) or "
+            "correct the multi-year trend."),
     }
 
 
@@ -1186,12 +1272,14 @@ def build():
                 "ratio (PR)'."),
             "data_sources": [
                 "data/bill_periods_electric.csv (bill ground truth)",
-                "data/pvoutput_daily.csv, data/enphase_daily_production.csv (2025-07-24..2026-07-23 daily production)",
+                "data/soiling_production.csv (full rain-study year temperature check)",
+                f"data/pvoutput_daily.csv, data/enphase_daily_production.csv ({MW.SPAN_COMPACT} daily production)",
                 "data/pvoutput_yearly_2020-2025.csv (6-year annual production)",
                 "data/weather_daily_tmean.csv (Open-Meteo daily mean temperature, same trailing year)",
-                "data/soiling_results.json (soiling validation target, reused read-only)",
+                "data/soiling_results.json (soiling validation target, reused read-only"
+                + _soiling_source_label() + ")",
                 "private/1-raw-data/enphase_sam8760_{2025,2026}.csv via samA.csv/samB.csv (SAM hourly load; physical provenance unresolved)",
-                "private raw Green Button 15-min export (usage.csv, 2025-06-27..2026-07-26)",
+                f"private raw Green Button 15-min export (usage.csv, {_export_span()})",
                 "analysis/behavior_rebuild.py detect_sessions() (EV attribution, reused read-only)",
             ],
         },
@@ -1208,6 +1296,7 @@ def build():
         "ev_attribution": ev,
         "degradation": degradation,
         "temperature_sensitivity": temperature,
+        "archived_temperature_check": archived_temperature_check(),
     }
 
 

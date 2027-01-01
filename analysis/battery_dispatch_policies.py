@@ -153,13 +153,12 @@ CHARGE_KW_WITH_EXPANSION = 8.0
 # its delivered cost, so nothing stored ever waits for a better import. "best"
 # is the largest such value, and relies on the discharge rule to hold the kWh
 # until an import worth that much arrives. Both read only the tariff and the
-# bucket signs known from the pre-battery frame. On this house's measured year
-# "floor" wins by a wide margin ($2,466/yr against greedy's $2,328 for one
-# Powerwall 3; "best" $2,335): a shoulder kWh held for the evening occupies
-# room that the cheaper midday surplus, arriving a few hours later, then
-# cannot use, and a shoulder kWh still in the pack at 21:00 displaces a
-# 14c grid top-up instead of an 87c on-peak import. See TECHNICAL.md
-# section 3.13 and test_battery_dispatch_policies.py's measured-year case.
+# bucket signs known from the pre-battery frame.
+# The "floor" rule can leave room for cheaper midday surplus. A shoulder
+# kWh held for the evening occupies that room. If it stays in the pack at
+# 21:00, it displaces an overnight grid top-up instead of an on-peak import.
+# See TECHNICAL.md section 3.13 and the measured-year comparison in
+# test_battery_dispatch_policies.py.
 VALUE_CHARGE_REF = "floor"
 
 # THE ONE PLACE THE PUBLISHED DISPATCH IS NAMED (issue #240 adoption). Every
@@ -951,8 +950,7 @@ if __name__ == "__main__":
     out = {"baseline_bill_current_rates": round(base),
            "published_policy": PUBLISHED_POLICY}
     # Serviceable-load inputs behind the report's §6 sentence. Period assignment is
-    # rates.period_at, which applies the eight tariff holidays that tou_audit.py
-    # confirmed against the bills, so this now agrees with the holiday-as-weekend
+    # rates.period_at, which applies the same holiday-as-weekend
     # convention the legacy ranking model has always used. The two bases used to
     # disagree by ~40 kWh of off-peak import; that gap is closed.
     _p = d.p.values; _kw = imp0 * 4
@@ -968,7 +966,7 @@ if __name__ == "__main__":
            "servable_offpeak_house_kwh": round(float(imp0[_servable_off].sum()))}
     inp["serviceable_total_kwh"] = inp["onpeak_import_kwh"] + inp["servable_offpeak_house_kwh"]
     inp["note"] = ("canonical rates.period_at assignment, including the eight "
-                   "bill-confirmed tariff holidays as weekend days")
+                   "tariff holidays as weekend days")
     out["inputs"] = inp
     # charge_kw is BARE-UNIT 5 kW for the 13.5 kWh "pw3" config, WITH-EXPANSION
     # 8 kW for the 27 kWh "pw3x" (PW3 + 1 Expansion) config -- issue #40

@@ -15,7 +15,7 @@ Rates: SDGE UDC effective 6/1/2026; CEA generation effective 6/1/2026; PCIA 2023
 Input: Green Button 15-minute CSV (path below) — keep the raw CSV out of any public repo:
 it contains name, service address, and account/meter numbers.
 """
-import pandas as pd, numpy as np, json, datetime as dt
+import pandas as pd, numpy as np, json
 
 CSV = "usage.csv"   # the private/verify sandbox convention
 
@@ -52,49 +52,21 @@ df = df.sort_values("dt").reset_index(drop=True)
 print("rows", len(df), df.dt.min(), df.dt.max())
 print("totals: cons %.1f gen %.1f net %.1f" % (df.Consumption.sum(), df.Generation.sum(), df.Net.sum()))
 
-# Use last 365 full days ending 7/22/2026 (last full day 7/23 partial? data runs through 7/23 23:45 => full)
-end = dt.datetime(2026,7,24)
-start = end - dt.timedelta(days=365)
+# The model window is set in ONE place: analysis/model_window.py.
+import model_window as _MW
+end = _MW.END_EXCLUSIVE_DT
+start = _MW.START_DT
 d = df[(df.dt >= start) & (df.dt < end)].copy()
-import rates as _R   # coverage validation only; rate tables here stay published-table by design
-_R.validate_interval_coverage(zip(d.dt.dt.date, d.dt.dt.hour + d.dt.dt.minute / 60),
-                              start.date(), (end - dt.timedelta(days=1)).date())
-print("analysis window:", d.dt.min(), d.dt.max(), "days:", (d.dt.max()-d.dt.min()))
+import rates as _R   # shared calendar and coverage checks; keep published table prices
+d["date"] = d.dt.dt.date
+d["hour"] = d.dt.dt.hour + d.dt.dt.minute / 60
+_R.validate_interval_coverage(zip(d.date, d.hour), _MW.START, _MW.END)
+print("analysis window:", d.dt.min(), d.dt.max(), "days:", _MW.DAYS)
 
-# ---------- calendar ----------
-def holidays(years):
-    H=[]
-    for y in years:
-        H += [dt.date(y,1,1), dt.date(y,7,4), dt.date(y,11,11), dt.date(y,12,25)]
-        # Presidents (3rd Mon Feb), Memorial (last Mon May), Labor (1st Mon Sep), Thanksgiving (4th Thu Nov)
-        def nth_weekday(y,m,wd,n):
-            c=dt.date(y,m,1); add=(wd-c.weekday())%7; c=c+dt.timedelta(days=add+7*(n-1)); return c
-        H.append(nth_weekday(y,2,0,3)); H.append(nth_weekday(y,9,0,1)); H.append(nth_weekday(y,11,3,4))
-        # memorial: last Monday of May
-        c=dt.date(y,5,31)
-        while c.weekday()!=0: c-=dt.timedelta(days=1)
-        H.append(c)
-    return set(H)
-HOL = holidays([2025,2026])
-
-d["date"]=d.dt.dt.date
-d["hour"]=d.dt.dt.hour + d.dt.dt.minute/60
-d["month"]=d.dt.dt.month
-d["summer"]=d.month.isin([6,7,8,9,10])
-d["wkend"]=(d.dt.dt.weekday>=5) | (d.date.isin(HOL))
-
-# TOU period assignment (current windows eff. May 2026, same for SDGE & CEA 3-period plans)
-def period3(row):
-    h=row.hour
-    if 16<=h<21: return "on"
-    if row.wkend:
-        if h<14: return "sop"
-        return "off"   # 14-16, 21-24
-    else:
-        if h<6 or (10<=h<14): return "sop"
-        return "off"
-d["p3"]=d.apply(period3,axis=1)
-d["p2"]=np.where((d.hour>=16)&(d.hour<21),"on","off")   # TOU-DR2
+# TOU-DR2 uses the same on-peak hours and combines the two cheaper periods.
+d["summer"] = d.dt.dt.month.isin(_R.SUMMER_MONTHS)
+d["p3"] = [_R.period_at(t) for t in d.dt]
+d["p2"] = np.where(d.p3 == "on", "on", "off")
 
 # ---------- rates ----------
 WFNBC_DWR = 0.00591
@@ -172,7 +144,7 @@ def bill(plan, provider="CEA", relief=True):
       the positive calendar-month net kWh, capped at 130% of the Coastal basic
       allowance times the days of that month inside the window. A month takes
       the summer allowance when most of its intervals are June to October.
-    * Fixed: BSC times 365 days.
+    * Fixed: BSC times the number of calendar days in the model window.
     Rates are published tables, one vintage for the whole year (legacy
     cross-plan ranking, CLAUDE.md section 9). Use the totals to rank plans,
     not as bill levels.
@@ -200,7 +172,7 @@ def bill(plan, provider="CEA", relief=True):
         for _,r in m.iterrows():
             cap = 1.3*BASELINE[r.seas]*r.days
             if r.net>0: bl += min(r.net,cap)*BASELINE_CREDIT
-    fixed = BSC*365
+    fixed = BSC * _MW.DAYS
     total = energy + bl + fixed
     return {"plan":plan,"provider":provider,"energy":round(energy,2),"baseline_credit":round(bl,2),
             "fixed":round(fixed,2),"total":round(total,2)}

@@ -2,11 +2,8 @@
 """Guard suite for soiling_analysis.py -- run main() END TO END on a synthetic
 production record.
 
-soiling_analysis.py sits in NEEDS_PRIVATE_ARCHIVE (test_scripts_runnable.py):
-CI has no pvoutput_daily.csv/enphase_daily_production.csv, so before this file
-existed the whole regression pipeline (clear-day flagging, the seasonal-
-harmonic + days-since-rain OLS, the annual-loss model) ran only on the
-machine holding the private archive (issue #44).
+The real run uses the site's private latitude. The synthetic study checks
+the same rain calendar and production input format without a private intake.
 
 The rain calendar (PRECIP_IN/PRECIP_MM) is hardcoded PUBLIC weather-station
 data already committed in soiling_analysis.py's own source -- not private, and
@@ -53,7 +50,7 @@ class SkipCase(Exception):
     pass
 
 
-START, END = date(2025, 7, 24), date(2026, 7, 23)   # hardcoded in main()
+START, END = date(2025, 7, 24), date(2026, 7, 23)   # the archived rain-study year
 LAT = 33.0
 SCALE, RATE = 3.0, 0.003   # RATE is the injected TRUE ln-per-day soiling rate
 
@@ -99,26 +96,30 @@ def case_soiling_regression_recovers_the_injected_rate():
         (tmp / "analysis").mkdir()
         (tmp / "data").mkdir()
         (tmp / "private").mkdir()
-        for name in ("soiling_analysis.py", "household.py"):
+        for name in ("soiling_analysis.py", "household.py", "model_window.py"):
             shutil.copy(ANALYSIS / name, tmp / name)
             shutil.copy(ANALYSIS / name, tmp / "analysis" / name)
         (tmp / "private" / "household.yaml").write_text(SYNTH_HOUSEHOLD)
 
         ground_truth = _probe_ground_truth(tmp)
 
-        rows_pv, rows_en = [], []
+        rows = []
         d = START
         while d <= END:
             cs, dsr = ground_truth[d.isoformat()]
             assert dsr is not None, f"{d}: no rain in the hardcoded record within lookback"
             prod = SCALE * cs * math.exp(-RATE * dsr)
-            rows_pv.append(f"{d.isoformat()},{prod:.6f}")
-            rows_en.append(f"{d.month}/{d.day}/{d.year},{prod:.6f}")
+            rows.append(f"{d.isoformat()},{prod:.6f},{prod:.6f}")
             d += timedelta(days=1)
-        (tmp / "pvoutput_daily.csv").write_text(
-            "date,generated_kwh\n" + "\n".join(rows_pv) + "\n")
-        (tmp / "enphase_daily_production.csv").write_text(
-            "Date/Time,Energy Delivered (kWh)\n" + "\n".join(rows_en) + "\n")
+        source = tmp / "data" / "soiling_production.csv"
+        header = "date,pvoutput_kwh,enphase_kwh\n"
+        for invalid in (rows[1:], rows[:-1], [rows[0]] + rows, [rows[0].split(",")[0] + ",nan,1"] + rows[1:]):
+            source.write_text(header + "\n".join(invalid) + "\n")
+            rejected = subprocess.run([sys.executable, "soiling_analysis.py"], cwd=tmp,
+                                      capture_output=True, text=True, timeout=120)
+            assert rejected.returncode and "soiling_production.csv:" in rejected.stderr, rejected
+            assert not (tmp / "soiling_results.json").exists()
+        source.write_text(header + "\n".join(rows) + "\n")
 
         r = subprocess.run([sys.executable, "soiling_analysis.py"], cwd=tmp,
                            capture_output=True, text=True, timeout=300)
@@ -126,6 +127,7 @@ def case_soiling_regression_recovers_the_injected_rate():
         out = json.loads((tmp / "soiling_results.json").read_text())
 
     # ---- production cross-check: identical series by construction ---------
+    assert out["meta"]["window"] == [START.isoformat(), END.isoformat()]
     xc = out["production_crosscheck"]
     assert xc["n_common_days"] == (END - START).days + 1, xc
     assert xc["mean_abs_diff_kwh"] == 0.0, xc
@@ -197,7 +199,7 @@ def _did_sandbox(td):
     (tmp / "analysis").mkdir()
     (tmp / "data").mkdir()
     (tmp / "private").mkdir()
-    for name in ("soiling_analysis.py", "household.py"):
+    for name in ("soiling_analysis.py", "household.py", "model_window.py"):
         shutil.copy(ANALYSIS / name, tmp / name)
         shutil.copy(ANALYSIS / name, tmp / "analysis" / name)
     (tmp / "private" / "household.yaml").write_text(SYNTH_HOUSEHOLD)

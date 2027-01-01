@@ -37,10 +37,9 @@ are re-derived by this script every run rather than trusted:
   and super-off-peak, with no effect on the period total.
 
   Holidays. The tariff assigns weekend windows to the holidays listed in
-  research/rates-reference.md, and all eight are confirmed individually against the
-  bills. Removing any one of them from the set makes its own billing period
-  reconcile measurably worse, by between 5.0 and 59.3 kWh against a 3.0 kWh
-  rounding bound, so none of them rests on the tariff sheet alone.
+  research/rates-reference.md. The holiday_evidence entries compare each holiday
+  with an ordinary day of the same week. A weekend date already gets weekend
+  windows. Its own billed usage cannot distinguish the holiday rule.
 
   Weekend-falling holidays additionally get an observed-day adjudication
   (weekend_shift_evidence): the no-shift, observed-Friday and observed-Monday
@@ -70,9 +69,10 @@ whole period, because a day short of slots reconciles against energy that was
 never measured. Partially covered periods are skipped, never partially credited.
 
 Skips are not all equal, and telling them apart needs the export's own header. A
-statement outside the exported range is an expected coverage fact: thirteen 2024
-and early-2025 periods are permanently in that category because the portal keeps
-roughly thirteen months of interval data. Retention cuts on a date unrelated to
+statement outside the exported range is an expected coverage fact: the periods
+that end before the export starts are permanently in that category because the
+portal keeps roughly thirteen months of interval data (the summary lists each
+skipped period with its reason). Retention cuts on a date unrelated to
 billing cycles, so a period straddling either end of the file is normal and says
 nothing about data quality.
 
@@ -86,10 +86,13 @@ would turn a damaged export into a clean result. Without the header the check fa
 back to treating boundary periods as coverage limits, which risks missing a
 truncation but never invents one.
 
-The export's final day is a placeholder: it carries a full set of zero-valued
+The export's final day can be a placeholder: it carries a full set of zero-valued
 slots, so it satisfies the slot check while measuring nothing. It is dropped from
-coverage. Any other zero-energy day disqualifies its period, since a day recording
-neither an import nor an export is a data fault rather than a quiet day.
+coverage by the one rule analysis/interval_export.py holds for every script that
+reads a raw export (the LAST day, a full set of slots, every channel zero), and
+the summary records the day dropped (coverage.placeholder_final_day_dropped). Any
+other zero-energy day disqualifies its period, since a day recording neither an
+import nor an export is a data fault rather than a quiet day.
 
 Completeness. Statements print one row per TOU period for every season the billing
 period touches, so the expected bucket set is derived from the period's own dates
@@ -118,6 +121,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import interval_export as IE
 import publish as _publish
 import rates as R
 
@@ -437,23 +441,30 @@ def cell_pass(billed, rebuilt):
     return abs(rebuilt - billed) <= max(ABS_TOL_KWH, REL_TOL_CELL * abs(billed))
 
 
+def measured_days(intervals):
+    covered = {d for d, _, _, _ in intervals}
+    # A Green Button export's final day can be a placeholder carrying a full set
+    # of zero-valued slots, so it passes the slot check while measuring nothing.
+    # It is dropped from coverage rather than trusted, by the shared rule in
+    # interval_export.py: only the LAST day, only with its full set of slots,
+    # only when every channel is zero. Any OTHER zero-energy day is treated as
+    # malformed below: with a 10 kW array, a day recording neither an import
+    # nor an export is a data fault, not a quiet day.
+    placeholder = IE.placeholder_final_day(
+        (d, hour, (imp, exp)) for d, hour, imp, exp in intervals)
+    if placeholder is not None:
+        covered.discard(placeholder)
+    return covered, placeholder
+
+
 def audit(intervals, billed, periods, hol, declared=None):
     slots_by_day = collections.defaultdict(list)
     energy_by_day = collections.defaultdict(float)
     for d, hour, imp, exp in intervals:
         slots_by_day[d].append(hour)
         energy_by_day[d] += abs(imp) + abs(exp)
-    covered = set(slots_by_day)
-
-    # A Green Button export's final day is a placeholder carrying a full set of
-    # zero-valued slots, so it passes the slot check while measuring nothing. It is
-    # dropped from coverage rather than trusted. Any OTHER zero-energy day is
-    # treated as malformed below: with a 10 kW array, a day recording neither an
-    # import nor an export is a data fault, not a quiet day.
-    placeholder = max(covered)
-    dropped_placeholder = energy_by_day[placeholder] == 0.0
-    if dropped_placeholder:
-        covered.discard(placeholder)
+    covered, placeholder = measured_days(intervals)
+    dropped_placeholder = placeholder is not None
     cov_start, cov_end = min(covered), max(covered)
 
     # Did the export deliver the range it declared? This is the only check that can
@@ -599,7 +610,7 @@ def refit_changeover(intervals, billed, periods, hol):
         return None
     ptext = target[0]
     start, end = parse_period(ptext)
-    covered = {d for d, _, _, _ in intervals}
+    covered, _ = measured_days(intervals)
     if start < min(covered) or end > max(covered):
         return None
     scores = []
@@ -864,7 +875,7 @@ def main():
     intervals = load_intervals(usage)
     billed, periods = load_billed(DATA / "bill_tou_detail.csv",
                                  DATA / "bill_periods_electric.csv")
-    covered = {d for d, _, _, _ in intervals}
+    covered, placeholder = measured_days(intervals)
     hol = holidays(range(min(covered).year, max(covered).year + 1))
 
     declared = read_declared_range(usage)
@@ -878,7 +889,9 @@ def main():
         "coverage": {"interval_start": str(cov_start), "interval_end": str(cov_end),
                      "interval_days": len(covered), "periods_audited": len(audited),
                      "periods_skipped": len(skipped), "audited": audited,
-                     "skipped": skipped},
+                     "skipped": skipped,
+                     "placeholder_final_day_dropped": str(placeholder) if placeholder else None,
+                     "placeholder_rule": IE.RULE},
         "tolerance": {
             "bucket": f"max({ABS_TOL_KWH} kWh, {REL_TOL_CELL * 100}%)",
             "period_total": (f"max({ROUNDING_PER_BUCKET} kWh x buckets, "

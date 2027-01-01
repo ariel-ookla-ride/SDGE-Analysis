@@ -120,6 +120,13 @@ cd ../..                                            # return to the repository r
 # committed data/caiso_hourly_intensity.csv; it fails closed if coverage would shrink
 # and writes both artifacts atomically (TECHNICAL.md §3.15):
 (cd private/verify && ../../.venv/bin/python ../../analysis/carbon_fullyear.py) && git diff --exit-code data/carbon_fullyear_results.json data/caiso_hourly_intensity.csv
+# Fill the raw day-cache from CAISO's public per-day history (grid-wide data; the request
+# carries only the date). From the repo root; START and END are YYYY-MM-DD, both inclusive,
+# and --through-window in place of END ends on analysis/model_window.py's last day. It never overwrites a cached day, stores
+# nothing for a missing, malformed or incomplete day, and makes one request at a time with
+# a pause of at least one second. Exit 1 means a requested day is absent from the cache:
+./.venv/bin/python analysis/fetch_caiso_days.py START END
+./.venv/bin/python analysis/test_fetch_caiso_days.py     # its guard suite, no network
 
 # Coverage gate (local, needs the private archive like the §9 gate): every test
 # suite plus every generator on the real inputs must keep the analysis package
@@ -184,12 +191,14 @@ netting), and validate month-by-month against the detailed statements. Only afte
 reproduces the bills (state the residual error and where it concentrates) may you quote
 absolute costs. If it doesn't fully reconcile, find the REAL driver before writing a story:
 ours was NOT the NEM-export-crediting explanation we first wrote (the netting methods agreed
-to under 1%), and NOT rate vintage either, which we wrote next. Measured, the $1,619.16 gap
-(model $4,901.38 at June 2026 rates vs $3,282.22 billed) splits into: window dates $53.96;
-a billed-versus-modeled generation difference of $273.12 (it includes a $17.41
+to under 1%), and NOT rate vintage either, which we wrote next. Measured, the $467.08 gap
+(model $4,431.21 at June 2026 rates vs $3,964.13 billed) splits into: window dates $0.00
+(the model year and the audit cover the same days);
+a billed-versus-modeled generation difference of $76.48 (it includes a $23.19
 delivery/PCIA netting-restart component the other way; no run changes only the TOU
-calendar, so its cause is not isolated); sourced delivery and fixed-charge vintage $72.89;
-two generation-side adders the model lacks, $17.03 the other way; and $1,236.21 (76.3%)
+calendar, so its cause is not isolated); sourced delivery vintage $29.46 (the fixed-charge
+vintage term is $0.00: every audit period billed the charge in force today);
+two generation-side adders the model lacks, $17.03 the other way; and $378.17 (81.0%)
 unexplained (`data/reprice_by_vintage.json`). The real driver is NOT determined. Say so;
 do not name a cause the artifact does not price.
 Anchor absolute dollars to the bills; use the model only for deltas.
